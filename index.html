@@ -164,7 +164,7 @@ const lifts=()=>Object.keys(S.logs).filter(d=>S.logs[d].done&&S.logs[d].key).sor
 function volume(L){let k=0,n=0;for(const[id,e]of Object.entries(L.ex))for(const x of doneSets(e)){n++;const r=UNIT[id]==='s'?0:(x.r||0);k+=(x.w||0)*r*(D.ex[id].kg==='each'?2:SIDE[id]?2:1)}return{k:Math.round(k),n}}
 const SIDE={};Object.values(DAYS).forEach(d=>d.rows.forEach(r=>{if(r.side&&D.ex[r.id].kg==='one')SIDE[r.id]=1}));
 /* ---------- linked devices and the daily alarm (needs the small server in /server) ---------- */
-const API='',WEB=/^http/.test(location.protocol)&&typeof window.goSave!=='function',CAN=!!API&&WEB;
+const API='https://workout-sync.lolmastermine.workers.dev',WEB=/^http/.test(location.protocol)&&typeof window.goSave!=='function',CAN=!!API&&WEB;
 const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1),HOME=()=>matchMedia('(display-mode:standalone)').matches||navigator.standalone===true;
 const hex=()=>[...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join(''),TZ=()=>Intl.DateTimeFormat().resolvedOptions().timeZone;
 /* The log is split into small records, each with the time it last changed. Linking keeps the newest of each, so two devices can add to the same day. */
