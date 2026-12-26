@@ -1,0 +1,8 @@
+{
+  "name": "workout-sync",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  "vars": { "SITE": "https://sai-c2.github.io/workout/" },
+  "durable_objects": { "bindings": [{ "name": "BOX", "class_name": "Box" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Box"] }]
+}
