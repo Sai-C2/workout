@@ -72,7 +72,8 @@ export class Box {
   }
   async alarm() {
     const a = await this.s.get('alarm'); if (!a) { if (await this.s.get('key')) await this.s.deleteAll(); return }
-    if (!a.on) return; const due = a.next;
+    if (!a.on || !a.next) return; const due = a.next;
+    if (Date.now() < due - 1000) { await this.s.setAlarm(due); return } // Cloudflare can run an alarm twice: the second run must not ring or skip a day
     // book the next one first, so a failed or repeated run can never ring twice or stop the daily alarm
     if (a.repeat) { a.next = nextFire(a.time, a.tz, Math.max(Date.now(), due)); await this.s.put('alarm', a); await this.s.setAlarm(a.next) } else { a.on = false; a.next = null; await this.s.put('alarm', a) }
     if (Date.now() - due < 18e5) await this.ring(await this.s.get('subs') || {});
