@@ -20,6 +20,13 @@ function metadata(id){
 const views={goblet:[27,9],pushup:[26,16],row1:[27,12],floorpress:[27,24],
   rdl:[27,10],sideplank:[66,15]};
 const solvers={},variants={};
+const counts={goblet:1,rdl:2,row1:1,floorpress:2};
+const titles={},keys={};
+function define(id,title,view,count,solve,frames){
+  views[id]=view;solvers[id]=solve;counts[id]=count;
+  titles[id]=title||clips[id].title;
+  if(frames)keys[id]=frames;
+}
 function variant(id,params){
   const {base}=metadata(id);
   variants[id]=params;
@@ -101,14 +108,14 @@ solvers.pushup=({t},{flare=.54})=>{
   // Pivot about the contact on the rounded toe. Both palms stay fixed.
   const pitch=72,toe=forward(pitch),footUp=up(pitch);
   const z=17.33*sin(pitch*rad)+6.37*cos(pitch*rad);
-  const start=target(60,88,a=>57.94-len([130*sin(a*rad)-108,10,z+130*cos(a*rad)-3.1]));
+  const start=Math.acos((3.1+sqrt(58**2-4**2)-z)/130)/rad;
   const lean=start+(86.7-start)*t;
   const p=torso(add([0,0,z],up(lean),82),lean);
   for(const b of p.sides){
     const {s}=b;
     b.ankle=[0,8.5*s,z];b.knee=add(b.ankle,up(lean),40);
     Object.assign(b,{toe,footUp,lateral:Y});
-    const wrist=[108,27*s,3.1];
+    const wrist=[130*sin(start*rad),21*s,3.1];
     b.elbow=ik(b.sh,wrist,29,29,[-1,s*flare,0]);
     open(b,wrist,Z,X);
     support(p,'toe'+s,add(add(b.ankle,toe,17.33),footUp,-6.37));
@@ -241,6 +248,411 @@ solvers.sideplank=({t},{rise=lift})=>{
   return p;
 };
 
+// Shared forward kinematics. The wrist follows the forearm and the
+// handle is perpendicular to it throughout pronation and supination.
+const down=a=>[sin(a*rad),0,-cos(a*rad)];
+const turn=(a,s)=>[0,s*sin(a*rad),-cos(a*rad)];
+function upright(){
+  const p=torso([0,0,88.4],0);
+  for(const b of p.sides)stand(p,b,0,b.s*10);
+  return p;
+}
+function arm(p,b,u,v=u,handle){
+  b.elbow=add(b.sh,unit(u),29);
+  grip(b,add(b.elbow,unit(v),32));
+  if(handle)bell(p,b,axis(zero,v,handle)[0]);
+}
+function reach(b,hand,pole){
+  b.elbow=ik(b.sh,hand,29,32,pole);grip(b,hand);
+}
+function hang(p,b,weighted=true){
+  arm(p,b,[.04,.285*b.s,-1],[.07,.12*b.s,-1],weighted?X:null);
+}
+function press(p,t){
+  for(const b of p.sides){
+    const s=b.s,a=39+136*t;
+    const u=add(turn(a,s),X,.5*(1-t));
+    arm(p,b,u,[0,-.16*s*(1-t),1],X);
+  }
+  return p;
+}
+define('ohp',null,[69,6],2,({t})=>press(upright(),t));
+define('thruster',null,[37,9],2,({t})=>{
+  const p=solvers.goblet({t:1-smooth(0,.75,t)},{pitch:18});
+  p.weights=[];return press(p,smooth(.46,1,t));
+},[0,24,34]);
+for(const id of ['hammer','curl'])define(id,null,[32,10],2,({t})=>{
+  const p=upright();
+  for(const b of p.sides){
+    const u=[.04,.265*b.s,-1],v=add(down(4+136*t),Y,b.s*(id==='curl'?.36*(1-t):.135));
+    arm(p,b,u,v,id==='curl'?Y:up(4+136*t-90));
+  }
+  return p;
+});
+define('lateral',null,[78,6],2,({t})=>{
+  const p=upright();
+  for(const b of p.sides)arm(p,b,turn(15+78*t,b.s),add(turn(4+83*t,b.s),X,.18),X);
+  return p;
+});
+for(const id of ['row','reardelt'])define(id,null,id==='row'?[28,14]:[-66,34],2,({t})=>{
+  const p=torso([-23,0,78],65,60);
+  for(const b of p.sides){
+    const s=b.s;stand(p,b,0,s*10);
+    if(id==='row'){
+      const v=down(5+6*t);
+      arm(p,b,add(down(-4-95*t),Y,.39*s),v,X);
+    }else arm(p,b,turn(13+84*t,s),turn(8+73*t,s),X);
+  }
+  return p;
+});
+function shared(p,dir){
+  // Grasp opposite edges of one plate, the other hangs beyond it.
+  const mid=mix(...p.sides.map(b=>b.hand),.5);
+  p.weights.push({c:add(mid,dir,8.2),dir,owners:[1,-1],cup:true});
+}
+define('ohtri',null,[28,5],1,({t})=>{
+  const p=upright(),d=up(-10-110*t);
+  for(const b of p.sides){
+    const e=add(b.sh,up(-9),29);
+    b.elbow=e;grip(b,add(add(e,d,sqrt(32**2-4.0999**2)),Y,-b.s*4.0999));
+  }
+  shared(p,d);return p;
+});
+function supine(){
+  const p=torso([48,0,10],-90);p.supine=true;p.head[3][2]=10.39304924;
+  support(p,'back',[12,0,0]);support(p,'hips',[48,0,0]);
+  return p;
+}
+for(const id of ['lytri','pullover','fly'])define(id,null,id==='fly'?[0,79]:[26,18],id==='pullover'?1:2,({t})=>{
+  const p=supine(),d=up(8-79*t);
+  for(const b of p.sides){
+    const s=b.s;stand(p,b,84,s*11,Z);
+    if(id==='lytri')arm(p,b,[0,.12*s,1],up(-106*t),forward(-106*t));
+    if(id==='fly')arm(p,b,add(turn(176-92*t,s),X,.17),add(turn(196-91*t,s),X,-.11),X);
+    if(id==='pullover'){
+      const h=add(add(b.sh,d,59),Y,-4.0999*s);
+      reach(b,h,[0,s,-.5]);
+    }
+  }
+  if(id==='pullover')shared(p,d);
+  return p;
+});
+define('w-circles','Arm circles',[64,12],0,({frame})=>{
+  const q=Math.min(1,(frame%90)/89),a=10*PI*q*(frame<90?1:-1);
+  const r=(.08+.29*q)*smooth(0,.05,q)*smooth(1,.94,q);
+  const p=upright();
+  for(const b of p.sides)arm(p,b,[r*sin(a),b.s,r*cos(a)]);
+  return p;
+},[0,41,68,149]);
+define('w-hinge','Hip hinge',[26,8],0,({t})=>{
+  const p=solvers.rdl({t},{pitch:68});p.weights=[];
+  for(const b of p.sides)reach(b,local(p.body,3,23*b.s,-8+9*t),[-1,b.s*.4,0]);
+  return p;
+});
+define('w-squat','Bodyweight squat',[29,10],0,({t})=>{
+  const p=solvers.goblet({t},{});p.weights=[];
+  for(const b of p.sides)arm(p,b,add(down(4+82*t),Y,.26*b.s),down(8+86*t));
+  return p;
+});
+
+// Foot contact on the rounded outsole, with optional lift during swing.
+function shoe(b,a,ankle){
+  b.ankle=ankle;b.toe=forward(a);b.lateral=Y;b.footUp=up(a);
+}
+function sole(a){
+  const pts=[[-7,16.5,-6.3],[-6.8,17.1,-6.9],[-6.37,17.33,-7.13],[-5.45,17.33,-7.13]];
+  return pts.map(([z,x,h])=>at(zero,a,a<0?h:x,0,z)).sort((a,b)=>a[2]-b[2])[0];
+}
+// As the support changes vertices, unroll the intervening outsole
+// edge onto the floor. This keeps the ankle continuous through the roll.
+function rollingX(a){
+  const r=a*rad;
+  let x=16.5;
+  if(r>Math.atan2(.2,.6))x+=Math.hypot(.2,.6);
+  if(r>Math.atan2(.43,.23))x+=Math.hypot(.43,.23);
+  return x-sole(a)[0];
+}
+function step(p,b,x,y,a,lift=0){
+  const offset=sole(a);
+  shoe(b,a,[x,y,lift-offset[2]]);
+  if(!lift)support(p,(a>=0?'toe':'heel')+b.s,add(b.ankle,offset));
+  b.knee=ik(b.h,b.ankle,42,40,a<0?Z:X);
+}
+for(const id of ['split','lunge'])define(id,null,[25,10],2,({t})=>{
+  const r=id==='split'?1:smooth(0,.62,t),d=id==='split'?t:smooth(.33,1,t);
+  const p=torso([31*(1-r),0,88.3-7.8*r-29*d],3*r+3*d);
+  p.working=1;
+  for(const b of p.sides){
+    if(b.s===1)stand(p,b,31,10);
+    else step(p,b,31-72*r,-10,53*r,9*sin(PI*r)*(r<1?1:0));
+    hang(p,b);
+  }
+  return p;
+});
+define('slrdl',null,[24,12],2,({t})=>{
+  const p=torso([-10*t,-6*(1-t),88-3*t],80*t,75*t);
+  p.working=1;
+  for(const b of p.sides){
+    if(b.s===1)stand(p,b,0,2.5);
+    else{
+      b.knee=add(b.h,down(-79*t),42);
+      shoe(b,15+70*t,add(b.knee,down(-41-45*t),40));
+    }
+    arm(p,b,[.07*(1-t),.22*b.s,-1],[.07*(1-t),.22*b.s,-1],X);
+  }
+  return p;
+});
+function march(time,warm){
+  const {steps,frame}=time;
+  const p=upright(),q=warm?steps[0]*(1-smooth(7,13,frame))-smooth(13,19,frame)*(1-steps[2]):
+    steps[0]*(1-steps[1])-steps[2]*(1-steps[3]);
+  const swing=abs(q)<1e-9?0:q;
+  if(!warm)p.working=1;
+  for(const b of p.sides){
+    const a=Math.max(0,-b.s*swing);
+    if(a){
+      const base=unit(sub(b.knee,b.h)),shin=unit(sub(b.ankle,b.knee));
+      b.knee=add(b.h,unit(mix(base,X,a)),42);
+      shoe(b,0,add(b.knee,unit(mix(shin,mul(Z,-1),a)),40));
+      delete p.contacts['heel'+b.s];delete p.contacts['toe'+b.s];
+      p.shadows.splice(b.s===1?0:1,1);
+    }
+    if(warm)arm(p,b,add(down(-12+16*swing*b.s),Y,.29*b.s),down(35+48*swing*b.s));
+    else hang(p,b,b.s===1);
+  }
+  p.anchors={farknee:p.sides[swing<0?0:1].knee};
+  return p;
+}
+define('march',null,[44,9],1,time=>march(time,false),[0,12,42]);
+define('w-march','High knee march',[32,9],0,time=>march(time,true),[0,6,19]);
+define('calf',null,[-21,7],1,({t})=>{
+  const a=38*t,offset=sole(a),x=rollingX(a),z=-offset[2];
+  const p=torso([x,-8.5,z+82],0);p.working=1;
+  const [b,l]=p.sides;
+  step(p,b,x,0,a);
+  hang(p,b);
+  l.knee=add(l.h,down(12),42);shoe(l,49,add(l.knee,down(-56),40));
+  const w=[44.9,-25,129];
+  l.elbow=ik(l.sh,w,29,29,[-.1,-1,-1]);open(l,w,mul(X,-1),Z);
+  p.wall=48;
+  return p;
+});
+define('c-quad','Standing quad stretch',[28,11],0,({t})=>{
+  const p=torso([0,7*t,88],0);
+  const [b,l]=p.sides;
+  stand(p,l,0,-8.5);arm(p,l,[.62,-.65,-.48],[1,0,.1]);
+  const a=8-7*t;
+  b.knee=add(b.h,unit(add(down(a),Y,-.06*t)),42);
+  shoe(b,138*t*t,add(b.knee,down(-13-129*t),40));
+  const goal=add(add(b.ankle,b.toe,-4),Y,9.165);
+  const h=mix(add(b.sh,[0,9/61,-.96],61),goal,smooth(.73,1,t));
+  reach(b,add(b.sh,unit(sub(h,b.sh)),Math.min(60.8,len(sub(h,b.sh)))),[-1,.2,0]);p.anchors={knee:b.knee};return p;
+});
+
+// Supine pelvis lifts roll on the upper back. Match the resting shirt's
+// posterior profile while keeping the head and the hand supports fixed.
+function liftBack(a){
+  const lean=-90-a;
+  const z=Math.max(...[36.5,40,42.8,43.5,45.5,48,50,51.5,52.5,52.8].map(h=>
+    Math.min(10,11.6-6.7*smooth(36.5,53,h))*cos(a*rad)-(48-h)*sin(a*rad)));
+  const p=torso(add([0,0,z],up(lean),-48),lean,-90);
+  p.head[3][2]=10.39304924;p.supine=true;
+  support(p,'back',[8,0,0]);return p;
+}
+function floorArm(p,b){
+  const w=[54,b.s*27,3.1];
+  b.elbow=ik(b.sh,w,29,29,[0,b.s,.45]);
+  open(b,w,Z,X);support(p,'hand'+b.s,add(b.hand,Z,-2.2));
+}
+function tableLeg(b,a,d){
+  b.knee=add(b.h,up(a),42);
+  shoe(b,d-90,add(b.knee,up(d),40));
+}
+define('deadbug',null,[26,24],0,({steps})=>{
+  const p=supine(),v=steps[0]*(1-steps[1])-steps[2]*(1-steps[3]);
+  for(const b of p.sides){
+    const e=Math.max(0,-b.s*v),r=Math.max(0,b.s*v);
+    tableLeg(b,76*e,90+6*e);
+    arm(p,b,up(-80*r));
+  }
+  const [a,l]=v<0?[p.sides[1],p.sides[0]]:p.sides;
+  p.anchors={hand:a.hand,farheel:l.ankle};
+  return p;
+},[0,39,94]);
+define('revcrunch',null,[25,12],0,({t})=>{
+  const p=liftBack(23*t);
+  for(const b of p.sides){tableLeg(b,-43*t,90-34*t);floorArm(p,b);}
+  return p;
+});
+for(const id of ['bridge','slbridge','hamwalk'])define(id,null,[24,15],+(id==='bridge'),({t,frame})=>{
+  const walk=id==='hamwalk';
+  const p=liftBack(walk?25-10*t:25*t);
+  if(id==='slbridge')p.working=1;
+  for(const b of p.sides){
+    if(walk){
+      let x=85,h=0;
+      // One short and one long step per heel, reversed on return.
+      const f=frame<=43?frame:43-(frame-50)*30/31;
+      const steps=b.s===1?[[13,21,12],[28,36,24]]:[[21,28,24],[36,43,12]];
+      for(const [a,z,d] of steps){
+        const r=smooth(a,z,f);
+        x+=d*r;if(r>0&&r<1)h=6*sin(PI*r);
+      }
+      step(p,b,x,10*b.s,-24,h);
+    }else if(b.s===-1&&p.working)tableLeg(b,53,53);
+    else stand(p,b,83,b.s*10,Z);
+    if(id!=='bridge')floorArm(p,b);
+  }
+  if(id==='bridge'){
+    const c=local(p.body,16.042,0,12.5);
+    p.weights.push({c,dir:Y,ref:p.body[0],cup:true,owners:[1,-1]});
+    for(const b of p.sides)reach(b,add(add(c,Y,b.s*17.3001),p.body[0],5.6),[0,b.s,-.3]);
+  }
+  return p;
+},id==='hamwalk'?[0,24,43]:null);
+define('c-fold','Seated forward fold',[24,13],0,({t})=>{
+  const p=torso([0,0,9.986],8+30*t,12+45*t);
+  support(p,'seat',[0,0,0]);
+  for(const b of p.sides){
+    step(p,b,79,24*b.s,-80);
+    const h=[36+34*t,b.s*29,24];
+    reach(b,h,[-.5,b.s,-1]);
+  }
+  return p;
+});
+
+function brace(p,b,w,pole=[-1,.5*b.s,0],lift=0){
+  b.elbow=ik(b.sh,w,29,29,pole);open(b,w,Z,X);
+  if(!lift)support(p,'hand'+b.s,add(b.hand,Z,-2.2));
+}
+const toeHeight=-sole(72)[2];
+function straightLeg(p,b,a){
+  step(p,b,0,b.s*8.5,72);
+  b.knee=add(b.ankle,up(a),40);
+}
+define('pike',null,[25,10],0,({t})=>{
+  const start=target(28,39,v=>58-len(sub(add(add([0,0,toeHeight],up(v),82),up(129),48),[94,7,3.1])));
+  const a=start+(44-start)*t,lean=129+6*t;
+  const p=torso(add([0,0,toeHeight],up(a),82),lean,lean-5);
+  for(const b of p.sides){
+    straightLeg(p,b,a);
+    brace(p,b,[94,b.s*24,3.1]);
+  }
+  return p;
+});
+define('climber',null,[28,20],0,({t,steps})=>{
+  const p=solvers.pushup({t:0},{});
+  const v=(1-2*t)*abs(1-2*t);
+  if(v){
+    const b=p.sides[v>0?1:0],q=abs(v);
+    delete p.contacts['toe'+b.s];
+    p.shadows.splice(b.s===1?0:2,1);
+    const x=71*q,z=toeHeight+2*sin(PI*q)+2*q;
+    shoe(b,72+7*sin(PI*q)-11*q,[x,b.s*(8.5+4*q),z]);
+    b.knee=ik(b.h,b.ankle,42,40,[1,(.62*sin(PI*q)+.04)*b.s,-1]);
+    p.working=b.s;
+  }
+  p.drive=abs(v);
+  return p;
+},[0,5,10]);
+define('plank',null,[24,13],0,({t})=>{
+  const top=Math.asin((33.6-toeHeight)/130),low=Math.asin((6.198007-toeHeight)/40);
+  const a=low+(top-low)*t,k=[40*cos(a),0,toeHeight+40*sin(a)];
+  const e=[130*cos(top),0,4.6];
+  const lean=target(55,90,v=>29-len(sub(add(k,up(v),90),e)));
+  const p=torso(add(k,up(lean),42),lean);
+  for(const b of p.sides){
+    step(p,b,0,b.s*8.5,72);
+    b.knee=add(k,Y,b.s*8.5);
+    if(!t)support(p,'knee'+b.s,add(b.knee,Z,-6.198007));
+    b.elbow=add(e,Y,b.s*17);
+    open(b,add(b.elbow,[sqrt(29**2-1.5**2),0,-1.5]),Z,X);
+    support(p,'elbow'+b.s,add(b.elbow,Z,-4.6));
+    support(p,'palm'+b.s,add(b.hand,Z,-2.2));
+  }
+  return p;
+});
+define('superman',null,[-26,24],0,({t})=>{
+  const a=90-12*t;
+  const start=Math.acos(7.6/82)/rad,leg=start+(104-start)*t;
+  const seat=Math.max(...Array.from({length:13},(_,i)=>{
+    const v=-PI/2+(PI/2+Math.asin(1.6/23.52))*i/12;
+    return 10*sin(leg*rad+v);
+  }));
+  const z=Math.max(seat,9.8*sin(a*rad),11.6*sin(a*rad)-25*cos(a*rad),9.7*sin(a*rad)-6*cos(a*rad));
+  const p=torso([0,0,z],a,a-4);
+  support(p,'belly',[0,0,0]);
+  for(const b of p.sides){
+    const d=up(leg);
+    b.knee=add(b.h,d,-42);shoe(b,180+8*t,add(b.knee,d,-40));
+    if(!t)support(p,'instep'+b.s,add(b.ankle,Z,-4));
+    const dz=(3.1-11.6)*(1-t)+15*t;
+    const dir=[sqrt(58**2-5**2-dz**2),5*b.s,dz];
+    b.elbow=add(b.sh,dir,.5);
+    open(b,add(b.sh,dir),Z,X);
+    if(!t)support(p,'hand'+b.s,add(b.hand,Z,-2.2));
+  }
+  return p;
+});
+
+// Wide-knee child's pose and half kneeling use the tops of the shoes.
+function kneel(p,b,knee,ankle){
+  b.knee=knee;shoe(b,180,ankle);b.kneeling=true;
+  support(p,'knee'+b.s,add(knee,Z,-6.2));
+  support(p,'instep'+b.s,add(ankle,Z,-4));
+}
+define('c-hipflex','Kneeling hip flexor stretch',[24,10],0,({t})=>{
+  const x=-4+15*t;
+  const p=torso([x,0,6.2+sqrt(42**2-x*x)],-3);
+  const [b,l]=p.sides;
+  kneel(p,l,[0,-8.5,6.2],[-sqrt(40**2-2.2**2),-8.5,4]);
+  stand(p,b,44,11);
+  for(const a of p.sides)reach(a,local(p.body,3,a.s*23,-1),[-1,.45*a.s,0]);
+  return p;
+});
+define('c-child',"Child's pose",[25,16],0,({t})=>{
+  const y=31,dx=sqrt(42**2-(y-8.5)**2-22**2);
+  const z=28.2-5.243*t;
+  const p=torso([dx-sqrt(42**2-(y-8.5)**2-(z-6.2)**2),0,z],16+78*t,19+77*t);
+  for(const b of p.sides){
+    const s=b.s;
+    kneel(p,b,[dx,s*y,6.2],[dx-sqrt(40**2-2.2**2-(y-12)**2),12*s,4]);
+    const drop=(22.957+48*cos(94*rad)-3.1);
+    const wrist=add(b.sh,[40+15*t,4*s,-36*(1-t)-drop*t]);
+    brace(p,b,wrist,[0,.6*s,1],1-t);
+  }
+  return p;
+});
+
+// Walk out and back, reversing the same alternating palm placements.
+define('w-walkout','Hand walkout',[24,20],0,({frame})=>{
+  const f=Math.min(frame,153-frame),fold=smooth(3,27,f),q=Math.max(0,Math.min(1,(f-27)/42));
+  const pitch=72*q,off=sole(pitch),x=rollingX(pitch),z=-off[2];
+  const end=Math.acos((3.1+sqrt(58**2-4**2)-toeHeight)/130)/rad;
+  const angle=end*q+12*fold*(1-q),leg=81.6+.4*fold;
+  const hip=add([x,0,z],up(angle),leg);
+  const high=57.5+3.46*smooth(.89,1,q);
+  const lean=fold*Math.acos((high-hip[2])/48)/rad;
+  const p=torso(hip,lean,lean);
+  const finish=rollingX(72)+130*sin(end*rad);
+  for(const b of p.sides){
+    const {s}=b;
+    step(p,b,x,8.5*s,pitch);
+    if(fold===1)b.knee=add(b.ankle,up(angle),40);
+    let pos=60,lift=0;
+    for(let i=0;i<4;i++){
+      const v=smooth(0,1,q*8-2*i-(s===1?1:0));
+      pos+=(finish-60)*v/4;
+      if(v>0&&v<1)lift=5*sin(PI*v);
+    }
+    const w=[p.shoulder[0]+6*(1-fold)+(pos-p.shoulder[0])*fold,s*(21+6*(1-fold)),
+      p.shoulder[2]-54.4*(1-fold)+(3.1+lift-high)*fold];
+    brace(p,b,w,[-1,.72*s,0],1-fold+lift);
+    if(fold<1)open(b,w,up(84*(1-fold)),forward(84*(1-fold)));
+  }
+  return p;
+},[0,27,45,69]);
+
 // Ovals use world positions and anatomical facing normals. The side filter
 // applies to every unilateral pose, including marks on the shared shirt.
 function annotate(p,id){
@@ -252,19 +664,35 @@ function annotate(p,id){
       p.marks.push({parts,c,dir:unit(dir),normal:unit(normal),length,width,s:side});
     const leg=['shorts','thigh'],arm=['upper','sleeve'];
     const out=mul(R,s),thigh=axis(h,sub(knee,h),b.toe);
-    if(id==='goblet'||id==='rdl'){
-      const n=mul(thigh[0],id==='goblet'?1:-1);
-      mark(leg,add(mix(h,knee,.56),n,3.1),thigh[2],n,14.7,4.35);
-      p.marks[p.marks.length-1].normal=unit(add(n,F,id==='goblet'?.85:-.85));
-      mark(leg,add(add(h,F,-4.25),U,-1.95),add(U,F,-.17),mul(F,-1),6.6,5.1);
+    const quad=['goblet','lunge','split','thruster','climber'].includes(id);
+    if((quad&&p.drive!==0)||['rdl','slrdl','hamwalk','bridge','slbridge','superman'].includes(id)){
+      const n=mul(thigh[0],quad?1:-1);
+      mark(leg,add(mix(h,knee,.56),n,3.1),thigh[2],n,14.7*smooth(0,.28,p.drive??1),4.35*smooth(0,.28,p.drive??1));
+      p.marks[p.marks.length-1].normal=unit(add(n,F,quad?.85:-.85));
+      if(!['hamwalk','climber'].includes(id))mark(leg,add(add(h,F,-4.25),U,-1.95),add(U,F,-.17),mul(F,-1),6.6,5.1);
     }
     if(id==='pushup'||id==='floorpress'){
       mark(['shirt','resting'],local(p.body,8.8,7*s,37),R,F,5.4,4.35,0);
       mark(arm,add(mix(sh,elbow,.55),F,-2),sub(elbow,sh),mul(F,-1),8,2.7);
       mark(arm,mix(sh,elbow,.12),sub(elbow,sh),add(out,F,.35),4,3.4);
     }
-    if(id==='row1'){
-      mark(arm,add(mix(sh,elbow,.6),X,1.7),sub(elbow,sh),X,8,2.7);
+    if(['fly','pullover'].includes(id))mark(['resting'],local(p.body,8.8,7*s,37),R,F,5.4,4.35,0);
+    if(['pike','ohp','lateral','thruster','reardelt','plank'].includes(id))
+      mark(arm,mix(sh,elbow,.14),sub(elbow,sh),add(out,F,id==='reardelt'?-.8:.3),5,3.9);
+    if(['ohp','pike','ohtri','lytri'].includes(id))
+      mark(arm,add(mix(sh,elbow,.57),F,-1.4),sub(elbow,sh),add(out,F,-1),8,2.8);
+    if(['curl','hammer'].includes(id))
+      mark(arm,add(mix(sh,elbow,.59),F,2),sub(elbow,sh),add(F,out,.55),8,3);
+    if(['curl','hammer','march'].includes(id))
+      mark(['gripping'],mix(elbow,b.wrist,.35),sub(b.wrist,elbow),out,7,2.6);
+    if(id==='climber'&&p.drive===0)continue;
+    if(['plank','deadbug','revcrunch','climber','march'].includes(id))
+      mark(['shirt','resting'],local(p.body,8,5*s,17),U,add(F,out,.6),9,3.6,0);
+    if(['superman','slrdl'].includes(id))
+      mark(['shirt'],local(p.body,-7,5*s,16),U,add(out,F,-2),9,3.6,0);
+    if(id==='calf')mark(['shin','calf'],add(mix(knee,b.ankle,.32),X,-2),sub(knee,b.ankle),mul(X,-1),9,3.7);
+    if(['row1','row','reardelt','pullover'].includes(id)){
+      if(id.startsWith('row'))mark(arm,add(mix(sh,elbow,.6),X,1.7),sub(elbow,sh),X,8,2.7);
       mark(['shirt'],local(p.body,-6,8*s,31),U,add(out,F,-1.65),12,4.8,0);
     }
     if(id==='sideplank')mark(['shirt'],local(p.body,3,9*s,19),U,add(out,F,.55),9,4.2,0);
@@ -317,7 +745,7 @@ function build(id,frame,override){
   if(c.x&&!variants[id])throw Error('Missing mistake parameters');
   const p=solvers[base](time,c.x?variants[id]:{});
   if(override)override(p);
-  if(p.weights.length!==({goblet:1,rdl:2,row1:1,floorpress:2}[base]||0))
+  if(p.weights.length!==(counts[base]||0))
     throw Error('Missing or extra weight');
   annotate(p,base);
   const tips=clips[base].tips;
@@ -341,6 +769,7 @@ function pose(id,frame,override){
   }
 }
 const goblet=frame=>pose('goblet',frame);
-global.CoachMoves={clips,metadata,views,solvers,variants,variant,timeline,pose,goblet,
+function topYaw(id){return ['sideplank','w-circles','lateral','reardelt','ohp'].includes(id)?90:0;}
+global.CoachMoves={keys,titles,topYaw,clips,metadata,views,solvers,variants,variant,timeline,pose,goblet,
   setup,torso,stand,support,open,grip,bell};
 })(globalThis);

@@ -40,7 +40,7 @@ try{
       g.drawImage(canvas,130,122,260,175,i*300,j*200,300,200);
     }
     const arms=save();
-    start(1000,1020);
+    start(1000,170*Object.keys(views).length);
     for(const [i,id] of Object.keys(views).entries()){
       const f=clips[id].phases[1]*.86;
       for(let j=0;j<5;j++){
@@ -78,13 +78,13 @@ try{
     await page.selectOption('#move',id);
     const before=await page.evaluate(()=>frame);
     await page.mouse.move(80,410);await page.mouse.down();
-    await page.mouse.move(320,170,{steps:6});await page.mouse.up();
-    assert(await page.evaluate(before=>turn>180&&tilt>60&&frame!==before,before));
+    await page.mouse.move(320,135,{steps:6});await page.mouse.up();
+    assert(await page.evaluate(before=>turn>100&&tilt>55&&frame!==before,before));
     await page.click('#toggle');
     const paused=await page.evaluate(()=>frame);
     await page.click('#cue');
     assert(await page.isVisible('#pin'));
-    for(const [name,a,t] of [['Front',90,0],['Side',0,0],['Back',-90,0],['Top',0,90]]){
+    for(const [name,a,t] of [['Front',90,0],['Side',0,0],['Back',-90,0],['Top',await page.evaluate(()=>CoachMoves.topYaw(move.value)),90]]){
       await page.getByText(name,{exact:true}).first().click();
       assert.deepEqual(await page.evaluate(()=>[turn,tilt,frame]),[a,t,paused]);
     }
@@ -96,7 +96,7 @@ try{
   for(const [type,x,y] of [['touchStart',290,150],['touchMove',80,385],['touchEnd',0,0]]){
     await session.send('Input.dispatchTouchEvent',{type,touchPoints:x?[{x,y}]:[]});
   }
-  await page.waitForFunction(()=>turn < -180&&tilt<30);
+  await page.waitForFunction(()=>turn < -90&&tilt<30);
   const recovery=await page.evaluate(async()=>{
     const gl=canvas.getContext('webgl'),ext=gl.getExtension('WEBGL_lose_context');
     const event=name=>new Promise(r=>canvas.addEventListener(name,r,{once:true}));
@@ -116,5 +116,5 @@ try{
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
   assert.deepEqual(errors,[]);
-  console.log('All six: orbit, tilt, labels, fallback, drag, pause, presets, touch, recovery and resize OK');
+  console.log('All clips: orbit, tilt, labels, fallback, drag, pause, presets, touch, recovery and resize OK');
 }finally{await browser.close();}

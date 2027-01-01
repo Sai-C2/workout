@@ -9,7 +9,11 @@ if(!process.env.COACH_WORKER){
   execFileSync(process.execPath,[require.resolve('./check.cjs')],{stdio:'inherit'});
   assert.equal(Object.keys(clips).length,71);
   for(const id in clips)CoachMoves.metadata(id);
-  for(const id of ['goblet','pushup','floorpress','row1','rdl','sideplank'])assert(views[id]&&CoachMoves.solvers[id]);
+  const correct=Object.keys(clips).filter(id=>!id.startsWith('x-')).sort();
+  assert.equal(correct.length,40);
+  assert.deepEqual(Object.keys(CoachMoves.solvers).sort(),correct,'solver coverage');
+  assert.deepEqual(Object.keys(views).sort(),correct,'camera coverage');
+  for(const id of correct)assert.equal(typeof CoachMoves.solvers[id],'function',id);
   assert.deepEqual(faults,[]);
   for(const test of [()=>ik(X,Y,1,10,Z),()=>ik(),()=>ik(X,[NaN,1,2],1,1,Z),
     ()=>pose('floorpress',0,p=>p.weights.pop()),()=>pose('row1',NaN),()=>pose('rdl',0,p=>delete p.sides[0].knee),
@@ -104,7 +108,7 @@ function verify(id){
   const angle=(a,b,c)=>Math.acos(Math.max(-1,Math.min(1,dot(unit(sub(a,b)),unit(sub(c,b))))))/rad;
   const start=pose(id,0);
   const groups={shirt:'body',resting:'body',waist:'body',neck:'head',skull:'head',hair:'head',nose:'head',ear:'head',
-    thigh:'leg',shorts:'leg',shin:'shin',calf:'shin',shoe:'foot',sole:'foot',
+    kneecap:'leg',thigh:'leg',shorts:'leg',shin:'shin',calf:'shin',shoe:'foot',sole:'foot',
     sleeve:'arm',upper:'arm',gripping:'forearm',lower:'forearm',mitten:'hand',fist:'hand',plate:'bell',rim:'bell',shaft:'bell'};
   function adjacent(a,b){
     const A=a.group,B=b.group;
@@ -155,13 +159,45 @@ function verify(id){
   function check(p){
     test(faults.length===0,'repair '+faults[0]);
     const objects=meshesAt(p);
+    test(p.labels.length===clips[id].tips.t.length,'cue count');
+    function contact(part,other,n){
+      const a=objects.find(o=>o.name===part);
+      const shifted={...a,min:[],max:[],v:a.v.map((x,i)=>x-.01*n[i%3])};
+      test(objects.some(o=>o.name===other&&overlap(shifted,o)),part+' off '+other);
+    }
+    test(objects.some(o=>o.min[2]<.00001),'no floor contact');
+    if(id==='superman')test(objects.some(o=>['shirt','shorts'].includes(o.name)&&o.min[2]<.00001),'pelvis floats');
+    if(id==='c-child'&&p.contacts.hand1)contact('shorts','sole',Z);
+    if(id==='calf'){
+      const palm=objects.find(o=>o.name==='mitten');
+      test(near(palm.max[0],p.wall),'wall contact');
+      test(objects.every(o=>o.max[0]<=p.wall+.00001),'wall penetration');
+      test(near(distance(start.sides[1].hand,p.sides[1].hand),0),'wall drift');
+    }
+    if(id==='bridge')contact('plate','resting',p.body[0]);
+    if(id==='c-quad'&&f>=30&&f<=67)contact('fist','shoe',Y);
+    if(id==='c-fold')test(objects.some(o=>o.name==='shorts'&&o.min[2]<.01),'seat gap');
     const lock=(k,v)=>{
       if(!locks.has(k))locks.set(k,v);
       test(near(distance(locks.get(k),v),0),'sliding '+k);
     };
     for(const k of locks.keys())if(!(k.split('/')[0] in p.contacts))locks.delete(k);
     for(const [name,point] of Object.entries(p.contacts)){
-      test(near(point[2],0),'raised '+name);lock(name,point);
+      test(near(point[2],0),'raised '+name);
+      if((id==='calf'||id==='w-walkout')&&name.startsWith('toe')){
+        // Lock the unrolled arc coordinate, and independently check the
+        // material point on the actual shoe that is touching the ground.
+        const b=p.sides.find(v=>name==='toe'+v.s);
+        const rim=[[16.5,-7],[17.1,-6.8],[17.33,-6.37]];
+        let arc=0,found=false;
+        for(const [i,[x,z]] of rim.entries()){
+          if(i)arc+=Math.hypot(x-rim[i-1][0],z-rim[i-1][1]);
+          if(near(distance(point,add(add(b.ankle,b.toe,x),b.footUp,z)),0)){
+            lock(name,add(point,X,-arc));found=true;break;
+          }
+        }
+        test(found,'invalid toe pivot');
+      }else lock(name,point);
     }
     test(near(distance(p.hip,p.shoulder),48),'spine length');
     test(near(distance(p.sides[0].h,p.sides[1].h),17),'pelvis width');
@@ -188,9 +224,11 @@ function verify(id){
         planted('mitten',s);
         lock(k+s+'/wrist',wrist);lock(k+s+'/hand',hand);
       }
-      if(active('knee')){planted('thigh',s);lock('knee'+s+'/joint',knee);}
+      if(active('instep')){planted('shoe',s);lock('instep'+s+'/ankle',ankle);}
+      if(active('knee')){planted(b.kneeling?'kneecap':'thigh',s);lock('knee'+s+'/joint',knee);}
       if(active('elbow')||id==='floorpress'&&(f<=clips[id].phases[0]||f>=clips[id].phases[3]))
         planted(b.palm?'lower':'gripping',s);
+      if(id==='pushup'&&f<=13)test(near(sh[0],wrist[0]),'lockout');
       if(id==='pushup')test(near(distance(ankle,sh)**2,130**2+8.5**2),'body line');
       if(id==='floorpress')test(near(dot(unit(sub(hand,elbow)),Z),1),'press wrist stack');
       if(id==='sideplank'&&s===1&&f>=clips[id].phases[1]&&f<=clips[id].phases[2])
@@ -200,6 +238,11 @@ function verify(id){
     if(p.supine){planted('resting');planted('hair');}
     for(const w of p.weights)for(const s of w.owners){
       const b=p.sides.find(v=>v.s===s);
+      if(w.cup&&id!=='goblet'){
+        const d=sub(b.hand,w.c),h=dot(w.dir,d),r=len(add(d,w.dir,-h));
+        if(id==='bridge')test(near(Math.abs(h),17.3001)&&r<=5.6+.00001,'rim grip');
+        else test(near(h,-8.2)&&near(r,12.9001),'plate grip');
+      }
       if(!w.cup){
         test(near(distance(w.c,b.hand),0),'bell outside hand');
         test(near(dot(sub(b.wrist,b.elbow),w.dir),0),'bent wrist');

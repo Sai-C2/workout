@@ -1,4 +1,4 @@
-# Six WebGL exercise demos
+# WebGL demos for all 40 correct clips
 
 Open [index-demo.html](index-demo.html) directly in Chrome. Select an exercise, drag sideways to turn and vertically to tilt, or use the arrow keys. Form tips cycles through the original cues and points to each moving landmark. The page loads clips.js, rig.js, moves.js and coach.js in that order.
 
@@ -12,13 +12,13 @@ node demo-3d/look/browser.mjs
 node demo-3d/look/sheets.mjs
 ```
 
-The first and last commands also accept move IDs as arguments. The [sheets](../sheets) show two key poses in five views. The older Blender runner writes to the same folder and would replace three of these images.
+The first and last commands also accept move IDs as arguments. The [sheets](../sheets) show two to four key poses in five views. The renderer also writes intermediate and oblique previews in the sibling tools folder.
 
 ## Adding a move
 
-1. Use the exact clip ID in `moves.js`. Add the default yaw and elevation to views. Write a solver taking a timeline and parameters. The timeline has the original frame, eased phase values in steps and a two-position progress value t. Use frame or individual steps for more complex sequences. For a mistake, use `variant(id, params)` to call the original solver with the changed parameters and the mistake's own clock.
+1. Use the exact clip ID in `moves.js`. Register the default yaw, elevation, weight count and optional sheet frames using `define`. Write a solver taking a timeline and parameters. The timeline has the original frame, eased phase values in steps and a two-position progress value t. Use frame or individual steps for more complex sequences. For a future mistake, expose the relevant solver parameters and use `variant(id, params)` to call the original solver with the changed parameters and the mistake's own clock.
 2. Start with torso or setup for an arbitrary orientation. Solve both sides independently. Use support with a point on the floor for each active contact, for example `'knee'+s`. Each plant remains locked until that support disappears. Use grip and bell for hand weights. A shared weight lists both owners. Set working to 1 or -1 for unilateral poses. Add muscle landmarks in annotate and provide any extra label targets via anchors.
-3. Verify the new move. Geometry checks sample every quarter frame, use convex support tests on the posed mesh sections, and exclude intentional attachments. Inspect the resulting sheet and intermediate angles as well. Extend the sheet key selection for moves with more than two distinct positions.
+3. Verify the new move. Geometry checks sample every quarter frame, use convex support tests on the posed mesh sections, and exclude intentional attachments. Inspect the resulting sheet and intermediate angles as well. Use the optional frame list for moves with multiple phases.
 
 ## Drawing
 

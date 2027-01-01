@@ -63,6 +63,7 @@ function geometry() {
   cap('thigh',42,9.6,6.2);
   cap('shorts',42*.56,10,8.4);
   cap('shin',40,6,3.6);
+  oval('kneecap',6.2,6.2,6.2);
   oval('calf',4.7,5,11);
   // Short, shallow shoulder seam inside the yoke, tapered into the arm.
   loft('upper',medial([[-2,2],[0,4.8],[4,5.13],[13,5],[29,4.5],
@@ -88,7 +89,7 @@ function geometry() {
   loft('shirt',shirt,64);
   // Compress the fabric against the floor in supine poses.
   loft('resting',shirt.map(([z,x,y,c])=>a=>[max(-10,c+x*cos(a)),y*sin(a),z]),64);
-  loft('waist',[[-9.5,3,5],[-9.15,4,6.8],[-8.5,5,7.6],[-7.5,6,8.4],[-5,7.8,9],[0,9.8,11],[3,10,12],[6,9.86,13,-.14]],64);
+  loft('waist',[[-9.5,3,5],[-9.14,4,6.8],[-8.5,5,7.6],[-7.5,6,8.4],[-5,7.73,9],[0,9.8,11],[3,10,12],[6,9.86,13,-.14]],64);
   loft('neck',[[0,5,5,1],[15,4,4.5,1]]);
   loft('skull',[[-11,1.1,2,4.4],[-10.75,3.6,3.1,4],[-10,5.6,4.5,3.1],
     [-9,6.9,5.8,2.3],[-7,8.15,7.15,1.35],[-4.5,9,8.1,.65],[-1,9.35,8.94,.3],
@@ -171,6 +172,8 @@ uniform vec2 offset;
 uniform vec2 cm;
 uniform vec4 shadows[6];
 uniform float horizon;
+uniform vec4 wall;
+uniform vec2 wallUp;
 uniform float profile;
 uniform vec4 seams;
 float shoulder(float part){
@@ -208,6 +211,13 @@ void main(){
     vec3 col=bg;
     if(g.y<horizon+.25) col=vec3(169.,183.,195.)/255.;
     if(g.y<horizon-.25) col=vec3(213.,221.,228.)/255.;
+    if(wallUp.y>0.){
+      vec2 d=g-wall.xy;
+      float u=d.x/wall.z,v=(d.y-u*wall.w)/wallUp.y;
+      vec2 end=wall.zw*clamp(dot(d,wall.zw)/dot(wall.zw,wall.zw),-1.,1.);
+      if(length(end-d)<1.)col=vec3(.68,.75,.8);
+      if(abs(u)<1.&&v>=0.&&v<=1.)col=mix(vec3(.78,.83,.87),vec3(.68,.75,.8),step(.95,abs(u)));
+    }
     for(int i=0;i<6;i++){
       vec2 d=(g-shadows[i].xy)/shadows[i].zw;
       if(dot(d,d)<1.)col=vec3(187.,197.,206.)/255.;
@@ -246,16 +256,17 @@ function pieces(p,emit){
   for(const db of p.weights){
     emit('shaft',axis(db.c,db.dir),'steel',13,db);
     for(const sign of [-1,1]){
-      const m=axis(db.c,mul(db.dir,sign));
+      const m=axis(db.c,mul(db.dir,sign),db.ref);
       emit('plate',m,'iron',11,db);emit('rim',m,'rim',12,db);
     }
   }
   for(const b of sides){
     const {s,h,ankle,knee,elbow,hand,wrist,sh,toe,lateral,footUp,palm}=b;
     const i=s===1?0:1;
-    const thigh=axis(h,sub(knee,h),cross(mul(body[1],s),sub(knee,h))),shin=axis(knee,sub(ankle,knee),toe);
+    const thigh=axis(h,sub(knee,h),cross(mul(body[1],s),sub(knee,h))),shin=axis(knee,sub(ankle,knee),(b.kneeling||p.contacts.belly)?mul(Z,-1):toe);
     emit('thigh',thigh,'skin',3+i,b);
     emit('shorts',thigh,'shorts',3+i,b);
+    if(b.kneeling)emit('kneecap',fixed(knee),'skin',3+i,b);
     emit('shin',shin,'skin',3+i,b);
     emit('calf',axis(add(mix(knee,ankle,.3),shin[0],-1.9),shin[2],toe),'skin',3+i,b);
     const foot=[toe,lateral,footUp,ankle];
@@ -272,7 +283,7 @@ const clouds=new Map();
 function bounds(id){
   if(clouds.has(id))return clouds.get(id);
   const cloud=[];
-  const marks=[0,...metadata(id).phases];
+  const c=metadata(id),marks=[0,...c.phases,...Array.from({length:21},(_,i)=>i*(c.n-1)/20)].sort((a,b)=>a-b);
   for(let i=0;i<marks.length;i++){
     for(const f of [marks[i],(marks[i]+marks[i-1])/2].slice(0,i?2:1)){
       const p=pose(id,f);
@@ -363,7 +374,7 @@ function create(canvas) {
     gl.disable(gl.DITHER);
     gl.enableVertexAttribArray(0);
     body=program(bodyVS,bodyFS,'model scale paint hot decal1 decal2 radii hem cloth knuckle eyeL eyeR');
-    edge=program(quadVS,edgeFS,'offset cm shadows horizon profile seams');
+    edge=program(quadVS,edgeFS,'offset cm shadows horizon profile seams wall wallUp');
     resolve=program(quadVS,resolveFS,'quarterPixel');
     vertex=buffer(geo.xyz);
     index=buffer(geo.indices,gl.ELEMENT_ARRAY_BUFFER);
@@ -462,6 +473,9 @@ function create(canvas) {
     gl.uniform2f(edge.cm,cw,ch);
     gl.uniform1f(edge.profile,abs(dot(eye,R)));
     gl.uniform1f(edge.horizon,horizon);
+    const panel=xy([0,20,0]);
+    gl.uniform4f(edge.wall,...project([p.wall||0,-25,0]),abs(panel[0])<1?1:panel[0],panel[1]);
+    gl.uniform2f(edge.wallUp,0,p.wall?164*vertical[2]:0);
     gl.uniform4fv(edge.seams,p.sides.flatMap(b=>project(b.sh)));
     const shadows=[];
     for(let i=0;i<6;i++){

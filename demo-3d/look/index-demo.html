@@ -32,7 +32,7 @@ figure{position:relative;margin:0}
 <script>
 const canvas=document.querySelector('canvas'),coach=Coach3D.create(canvas);
 const {views,metadata,clips}=CoachMoves,move=document.querySelector('#move');
-for(const id in views)move.add(new Option(metadata(id).title||id,id));
+for(const id in views)move.add(new Option(CoachMoves.titles[id]||metadata(id).title||id,id));
 const cue=document.querySelector('#cue'),pin=document.querySelector('#pin');
 let tip=-1,turn=27,tilt=9,frame=0,last=0,playing=!location.search.includes('proof'),drag;
 function draw(){
@@ -84,7 +84,7 @@ canvas.onkeydown=e=>{
   draw();
 };
 document.querySelectorAll('[data-angle]').forEach(b=>b.onclick=()=>{
-  turn=Number(b.dataset.angle);tilt=Number(b.dataset.tilt||0);draw();
+  tilt=Number(b.dataset.tilt||0);turn=tilt?CoachMoves.topYaw(move.value):Number(b.dataset.angle);draw();
 });
 document.getElementById('toggle').onclick=e=>{
   playing=!playing;e.target.textContent=playing?'Pause':'Play';
