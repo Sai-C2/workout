@@ -18,7 +18,7 @@ function metadata(id){
   return {base:id,n:1,i:0,phases:[],cap:[]};
 }
 const views={goblet:[27,9],pushup:[26,16],row1:[27,12],floorpress:[27,24],
-  rdl:[27,10],sideplank:[66,15]};
+  rdl:[-30,10],sideplank:[66,15]};
 const solvers={},variants={};
 const counts={goblet:1,rdl:2,row1:1,floorpress:2};
 const titles={},keys={};

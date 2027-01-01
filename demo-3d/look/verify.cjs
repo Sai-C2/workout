@@ -128,7 +128,11 @@ function verify(id){
   }
   function meshesAt(p){
     const objects=[];
-    pieces(p,(name,[x,y,z,t],key,part,owner)=>{
+    pieces(p,(name,[x,y,z,t],key,part,owner,patch)=>{
+      if(patch){
+        groups[name]=name.startsWith('knee')?'leg':'arm';
+        parts[name]=[Array.from({length:patch.length/3},(_,i)=>patch.subarray(i*3,i*3+3))];
+      }
       for(const pts of parts[name]){
         const v=new Float64Array(pts.length*3);
         const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];

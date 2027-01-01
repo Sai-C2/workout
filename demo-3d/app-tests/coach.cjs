@@ -50,7 +50,7 @@ async function run(){
  await new Promise(r=>server.listen(0,'127.0.0.1',r));url='http://127.0.0.1:'+server.address().port+'/';
  browser=await chromium.launch(requireLaunch());
  try{
-  if(process.argv.includes('--rollback')){await rollback();assert.deepEqual(errors,[]);return}
+  if(process.argv.includes('--rollback')){await updateDuringWorkout();await rollback();assert.deepEqual(errors,[]);return}
   const p=await open();await ready(p);
   await shots(p);
   if(!process.argv.includes('--shots'))await checks(p);
@@ -60,6 +60,46 @@ async function run(){
 }
 run().catch(e=>{console.error(e);process.exitCode=1});
 
+async function updateDuringWorkout(){
+ const live=path.join(scratch,'live4');
+ fs.mkdirSync(live,{recursive:true});
+ for(const f of ['index.html','sw.js','icon-192.png','icon-180.png','icon-512.png','manifest.webmanifest'])
+   fs.writeFileSync(path.join(live,f),require('node:child_process').execFileSync('git',['show','origin/main:'+f],{cwd:root,maxBuffer:4000000}));
+ assert.equal(fs.readFileSync(path.join(live,'sw.js'),'utf8').replace('workout-4','workout-5'),fs.readFileSync(path.join(root,'sw.js'),'utf8').replaceAll('\r',''));
+ version=live;
+ const p=await open({serviceWorkers:'allow'});
+ await ready(p);
+ await p.waitForFunction(async()=>navigator.serviceWorker.controller&&(await caches.keys()).includes('workout-4'));
+ await p.evaluate(()=>{
+   start('q1d0',1);
+   P.i=P.st.findIndex(x=>x.k==='set'&&x.id==='goblet'&&x.j===0);player();
+   window.openWorkout=P;
+ });
+ const log=async()=>{
+   await p.locator('#player [data-f=r][data-n="1"]').click();
+   await p.locator('#player [data-a=done]').click();
+   return p.evaluate(async()=>{await flush();return S.logs[today()].ex.goblet.s.filter(s=>s.d)});
+ };
+ const first=await log();assert.equal(first.length,1);
+ const prior=await p.evaluate(()=>[main.draws,P.i,P.t]);
+ assert(prior[2]);
+ version=root;
+ await p.evaluate(async()=>{const r=await navigator.serviceWorker.ready;await r.update()});
+ await p.waitForFunction(async()=> (await caches.keys()).join()==='workout-5');
+ await p.waitForTimeout(3000);
+ assert(await p.evaluate(([n,i])=>window.openWorkout===P&&P.i===i&&P.t&&main.draws>n&&!main.region,prior));
+ await p.locator('#player .go[data-a=next]').click();
+ const both=await log();assert.equal(both.length,2);assert.deepEqual(both[0],first[0]);
+ const next=await p.evaluate(()=>P.i);
+ await p.context().setOffline(true);
+ await p.reload();await p.waitForFunction(()=>document.documentElement.dataset.ready);
+ assert.deepEqual(await p.evaluate(()=>{
+   if(!window.Coach3D?.crop||unfinished()!==today()||S.logs[today()].done)return null;
+   start('q1d0',1);return [P.i,S.logs[today()].ex.goblet.s.filter(s=>s.d)];
+ }),[next,both]);
+ await p.context().close();
+ console.log('PASS 4 -> 5 without reload, logged during update, manual offline resume at step',next,JSON.stringify(both));
+}
 async function rollback(){
  let both;version=base;
  const p=await open({serviceWorkers:'allow'});
@@ -79,18 +119,18 @@ async function rollback(){
      const keys=(await caches.keys()).filter(k=>k.startsWith('workout-'));
      if(keys.join()!=='workout-'+v||!navigator.serviceWorker.controller)return false;
      const c=await caches.open(keys[0]),page=await c.match('./');
-     return (await c.keys()).length===5&&page&&(await page.text()).includes('id="coach-runtime"')===(v===4)
+     return (await c.keys()).length===5&&page&&(await page.text()).includes('id="coach-runtime"')===(v===5)
    },v);
-   assert.equal(await p.evaluate(()=>!!window.Coach3D),v===4);
+   assert.equal(await p.evaluate(()=>!!window.Coach3D),v===5);
  };
  await ready(p);await confirm(3);
  await add(0);const one=await records();assert.equal(one.length,1);
- for(const [dir,v] of [[root,4],[base,3]]){
+ for(const [dir,v] of [[root,5],[base,3]]){
    version=dir;
    await ready(p);
    await p.evaluate(async()=>{const r=await navigator.serviceWorker.ready;await r.update()});
    await confirm(v);
-   if(v===4){
+   if(v===5){
      assert.deepEqual(await records(),one);await add(1);
      both=await records();assert.equal(both.length,2);assert.deepEqual(both.slice(0,1),one);
    }
@@ -99,7 +139,7 @@ async function rollback(){
    await p.reload();await p.waitForFunction(()=>document.documentElement.dataset.ready);
    await confirm(v);
    assert.deepEqual(await records(),both);
-   if(v===4){await p.evaluate(()=>move('fly'));await p.waitForFunction(()=>document.querySelector('.mvc').st.draws>=2)}
+   if(v===5){await p.evaluate(()=>move('fly'));await p.waitForFunction(()=>document.querySelector('.mvc').st.draws>=2)}
    await p.context().setOffline(false);
    console.log('workout-'+v,'online + offline',JSON.stringify(await records()));
  }
@@ -123,7 +163,7 @@ async function checks(p){
      return hash;
    };
    const validate=s=>{
-     const a=s.area,c=Coach3D.camera(s.id,s.host.gpu.cv.width/s.host.gpu.cv.height,s.yaw,s.tilt);
+     const a=s.area,c=Coach3D.camera(s.id,a.pw/a.ph,s.yaw,s.tilt);
      const current=CoachMoves.pose(s.id,s.frame);
      for(const [i,b] of s.pins.entries()){
        const [x,y]=c.project(current.labels[b.i].point);

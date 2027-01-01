@@ -24,7 +24,7 @@ node demo-3d/app-tests/sync.mjs
 node demo-3d/app-tests/sw.mjs
 ```
 
-Unset BASE and repeat for the current app. Use VP values 390x844, 820x1180 and 1440x900. Set SHIFT to different offsets such as 10, 20 and 30 for simultaneous runs of the same suite. The service worker simulation is independent of viewport size.
+Unset BASE and repeat for the current app. Use VP values 1180x820, 390x844, 820x1180 and 1440x900. Set SHIFT to different offsets such as 10, 20 and 30 for simultaneous runs of the same suite. The service worker simulation is independent of viewport size.
 
 ```powershell
 Remove-Item Env:BASE -ErrorAction SilentlyContinue
@@ -33,6 +33,12 @@ node demo-3d/app-tests/coach.cjs --rollback
 ```
 
 The first command checks both presentation surfaces and writes screenshots to the sibling current-WIDTH directory. Use --shots for screenshots alone. The rollback command changes the files served on the same local origin while keeping browser storage and the real service worker alive.
+
+## Contours and native resolution
+
+Run `node demo-3d/app-tests/smooth.cjs --crops` to check isolated shirt and sleeve silhouettes and write full-resolution joint crops to the scratch directory. The test measures local deviations from cubic interpolation on both sides of the projected profile. It excludes occlusions and deliberate corners at hems. Inspect the joint crops separately for blend and seam defects.
+
+See [sharpness](../sharpness/README.md) for pixel comparisons and benchmarks. Run the benchmarks without other render jobs.
 
 ## Ship
 
