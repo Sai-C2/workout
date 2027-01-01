@@ -1,0 +1,537 @@
+{
+  "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 SUPER (0x00002783) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "rows": [
+    {
+      "name": "1180x820@2",
+      "place": "player",
+      "display": "2360x1640",
+      "canvas": "2360x1640",
+      "camera": "1560x1268",
+      "gl": "768x1268",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.8,
+        1
+      ],
+      "spin": [
+        6.9,
+        7,
+        1
+      ]
+    },
+    {
+      "name": "1180x820@2",
+      "place": "popup",
+      "display": "1920x852",
+      "canvas": "1920x852",
+      "camera": "1920x724",
+      "gl": "512x724",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.8,
+        1
+      ],
+      "spin": [
+        6.9,
+        7,
+        1
+      ]
+    },
+    {
+      "name": "1180x820@2",
+      "place": "home",
+      "display": "2360x1640",
+      "canvas": "2360x1640",
+      "camera": "1227x1104",
+      "gl": "768x1104",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.9,
+        1
+      ],
+      "spin": [
+        6.9,
+        13.9,
+        1
+      ]
+    },
+    {
+      "name": "1180x820@2",
+      "place": "thumbnail",
+      "display": "540x406",
+      "canvas": "540x406",
+      "camera": "540x406",
+      "gl": "256x406",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.9,
+        1
+      ],
+      "spin": [
+        7,
+        7,
+        1
+      ]
+    },
+    {
+      "name": "390x844@3",
+      "place": "player",
+      "display": "1170x2532",
+      "canvas": "1170x2532",
+      "camera": "1170x550",
+      "gl": "384x550",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.9,
+        1
+      ],
+      "spin": [
+        6.9,
+        7,
+        1
+      ]
+    },
+    {
+      "name": "390x844@3",
+      "place": "popup",
+      "display": "1098x1164",
+      "canvas": "1098x1164",
+      "camera": "1098x972",
+      "gl": "640x972",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.8,
+        1
+      ],
+      "spin": [
+        6.9,
+        7,
+        1
+      ]
+    },
+    {
+      "name": "390x844@3",
+      "place": "home",
+      "display": "1170x2532",
+      "canvas": "1170x2532",
+      "camera": "936x501",
+      "gl": "384x501",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.8,
+        1
+      ],
+      "spin": [
+        6.9,
+        7,
+        1
+      ]
+    },
+    {
+      "name": "390x844@3",
+      "place": "thumbnail",
+      "display": "522x393",
+      "canvas": "522x393",
+      "camera": "522x393",
+      "gl": "256x393",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.8,
+        1
+      ],
+      "spin": [
+        6.9,
+        7,
+        1
+      ]
+    },
+    {
+      "name": "820x1180@2",
+      "place": "player",
+      "display": "1640x2360",
+      "canvas": "1640x2360",
+      "camera": "1640x904",
+      "gl": "640x904",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.8,
+        1
+      ],
+      "spin": [
+        6.9,
+        7,
+        1
+      ]
+    },
+    {
+      "name": "820x1180@2",
+      "place": "popup",
+      "display": "1544x1200",
+      "canvas": "1544x1200",
+      "camera": "1544x1072",
+      "gl": "640x1072",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.9,
+        1
+      ],
+      "spin": [
+        6.9,
+        7,
+        1
+      ]
+    },
+    {
+      "name": "820x1180@2",
+      "place": "home",
+      "display": "1640x2360",
+      "canvas": "1640x2360",
+      "camera": "853x1824",
+      "gl": "853x1792",
+      "samples": 3,
+      "play": [
+        34.7,
+        34.9,
+        1
+      ],
+      "spin": [
+        6.9,
+        7,
+        1
+      ]
+    },
+    {
+      "name": "820x1180@2",
+      "place": "thumbnail",
+      "display": "492x368",
+      "canvas": "492x368",
+      "camera": "492x368",
+      "gl": "256x368",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.8,
+        1
+      ],
+      "spin": [
+        6.9,
+        7.1,
+        1
+      ]
+    },
+    {
+      "name": "1440x900@1.25",
+      "place": "player",
+      "display": "1800x1125",
+      "canvas": "1800x1125",
+      "camera": "1300x892",
+      "gl": "640x892",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.8,
+        1
+      ],
+      "spin": [
+        6.9,
+        7,
+        1
+      ]
+    },
+    {
+      "name": "1440x900@1.25",
+      "place": "popup",
+      "display": "1200x585",
+      "canvas": "1200x585",
+      "camera": "1200x505",
+      "gl": "384x505",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.8,
+        1
+      ],
+      "spin": [
+        6.9,
+        7.1,
+        1
+      ]
+    },
+    {
+      "name": "1440x900@1.25",
+      "place": "home",
+      "display": "1800x1125",
+      "canvas": "1800x1125",
+      "camera": "936x790",
+      "gl": "512x790",
+      "samples": 4,
+      "play": [
+        34.8,
+        35,
+        1
+      ],
+      "spin": [
+        7,
+        7.1,
+        1
+      ]
+    },
+    {
+      "name": "1440x900@1.25",
+      "place": "thumbnail",
+      "display": "369x276",
+      "canvas": "369x276",
+      "camera": "369x276",
+      "gl": "256x276",
+      "samples": 4,
+      "play": [
+        34.7,
+        35,
+        1
+      ],
+      "spin": [
+        6.9,
+        7.2,
+        1
+      ]
+    },
+    {
+      "name": "2560x1440@1",
+      "place": "player",
+      "display": "2560x1440",
+      "canvas": "2560x1440",
+      "camera": "2160x1254",
+      "gl": "768x1254",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.8,
+        1
+      ],
+      "spin": [
+        6.9,
+        7.1,
+        1
+      ]
+    },
+    {
+      "name": "2560x1440@1",
+      "place": "popup",
+      "display": "960x600",
+      "canvas": "960x600",
+      "camera": "960x536",
+      "gl": "384x536",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.8,
+        1
+      ],
+      "spin": [
+        6.9,
+        7,
+        1
+      ]
+    },
+    {
+      "name": "2560x1440@1",
+      "place": "home",
+      "display": "2560x1440",
+      "canvas": "2560x1440",
+      "camera": "1331x1172",
+      "gl": "768x1172",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.8,
+        1
+      ],
+      "spin": [
+        7,
+        13.8,
+        1
+      ]
+    },
+    {
+      "name": "2560x1440@1",
+      "place": "thumbnail",
+      "display": "295x221",
+      "canvas": "295x221",
+      "camera": "295x221",
+      "gl": "256x221",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.9,
+        1
+      ],
+      "spin": [
+        7,
+        7.2,
+        1
+      ]
+    },
+    {
+      "name": "3840x2160@1",
+      "place": "player",
+      "display": "3840x2160",
+      "canvas": "3840x2160",
+      "camera": "3440x1974",
+      "gl": "1280x1974",
+      "samples": 3,
+      "play": [
+        34.7,
+        34.8,
+        1
+      ],
+      "spin": [
+        6.9,
+        7,
+        1
+      ]
+    },
+    {
+      "name": "3840x2160@1",
+      "place": "popup",
+      "display": "960x600",
+      "canvas": "960x600",
+      "camera": "960x536",
+      "gl": "384x536",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.8,
+        1
+      ],
+      "spin": [
+        6.9,
+        7.1,
+        1
+      ]
+    },
+    {
+      "name": "3840x2160@1",
+      "place": "home",
+      "display": "3840x2160",
+      "canvas": "3840x2160",
+      "camera": "1997x1892",
+      "gl": "1152x1892",
+      "samples": 3,
+      "play": [
+        34.7,
+        34.9,
+        1
+      ],
+      "spin": [
+        7,
+        7,
+        1
+      ]
+    },
+    {
+      "name": "3840x2160@1",
+      "place": "thumbnail",
+      "display": "295x221",
+      "canvas": "295x221",
+      "camera": "295x221",
+      "gl": "256x221",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.8,
+        1
+      ],
+      "spin": [
+        6.9,
+        7.1,
+        1
+      ]
+    },
+    {
+      "name": "2560x1440@1.5",
+      "place": "player",
+      "display": "3840x2160",
+      "canvas": "3840x2160",
+      "camera": "3240x1881",
+      "gl": "1152x1881",
+      "samples": 3,
+      "play": [
+        34.7,
+        34.8,
+        1
+      ],
+      "spin": [
+        6.9,
+        7.1,
+        1
+      ]
+    },
+    {
+      "name": "2560x1440@1.5",
+      "place": "popup",
+      "display": "1440x900",
+      "canvas": "1440x900",
+      "camera": "1440x804",
+      "gl": "512x804",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.9,
+        1
+      ],
+      "spin": [
+        7,
+        7,
+        1
+      ]
+    },
+    {
+      "name": "2560x1440@1.5",
+      "place": "home",
+      "display": "3840x2160",
+      "canvas": "3840x2160",
+      "camera": "1997x1758",
+      "gl": "1152x1758",
+      "samples": 3,
+      "play": [
+        34.7,
+        34.8,
+        1
+      ],
+      "spin": [
+        7,
+        7,
+        1
+      ]
+    },
+    {
+      "name": "2560x1440@1.5",
+      "place": "thumbnail",
+      "display": "443x332",
+      "canvas": "443x332",
+      "camera": "443x332",
+      "gl": "256x332",
+      "samples": 4,
+      "play": [
+        34.7,
+        34.9,
+        1
+      ],
+      "spin": [
+        6.9,
+        7,
+        1
+      ]
+    }
+  ]
+}
