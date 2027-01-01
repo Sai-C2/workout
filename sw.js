@@ -1,5 +1,5 @@
 /* keeps the app working offline, and shows the daily alarm */
-const C='workout-5',F=['./','icon-192.png?v=3','icon-180.png?v=3','icon-512.png?v=3','manifest.webmanifest'];
+const C='workout-6',F=['./','icon-192.png?v=3','icon-180.png?v=3','icon-512.png?v=3','manifest.webmanifest'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F.map(u=>new Request(u,{cache:'no-cache'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C&&x.startsWith('workout-')).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||!r.url.startsWith(self.registration.scope))return;const nav=r.mode==='navigate',k=nav?'./':r;
