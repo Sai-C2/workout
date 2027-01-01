@@ -1,5 +1,19 @@
 # Player speed at native display size
 
+## Touch drag and iPad diagnostic
+
+[Drag results](drag.md) compare the live 80a7018 build with the fixed workspace and filtered camera. See the [landscape](turn-1180.png), [phone](turn-390.png) and [4K](turn-3840.png) device-pixel crops for matched stills and intermediate angles. To regenerate, run `node demo-3d/app-tests/speed-crops.cjs --turn`.
+
+The camera uses two 18 ms filters integrated over the actual frame interval. It follows the last finger position without inertial travel. The 5 px gesture threshold is unchanged. The canvas reserves the camera rectangle, which bounds every crop at every yaw and tilt. Mask and outline targets reuse a tile of at most 4,194,304 samples. Only the occupied area is rendered and copied. A 1560 by 1268 viewport uses about 7.5 MiB of RGBA canvas pixels plus up to 40 MiB for two RGBA targets and 16-bit depth. This excludes browser-internal copies, mesh data and the app's 2D surfaces. The measured copy time covers main-thread submission, not GPU completion.
+
+Run `node demo-3d/ipad.cjs` to generate [the standalone test page](ipad.html) from index.html. Check it with `node demo-3d/ipad.cjs --check` and `node demo-3d/app-tests/ipad.cjs`. Use the marked Test page and open an exercise or player. The overlay counts figure draws, worst RAF interval, stationary share during active drags and buffer allocations over two seconds. Touch counts delivered pointer moves over one second. L is the current Pacer level. Initial allocations or switching views count until they leave the window.
+
+The diagnostic uses coach-test-log-v1 and coach-test-sync-v1, removes the network API, notification and registration code, and restricts requests with a content security policy. Serve it outside the live worker scope, ideally on a separate origin. A pre-existing workout service worker caches navigations under its home URL before page scripts run. The diagnostic cannot prevent that interception.
+
+## Fixed playback and scripted orbit
+
+The following unthrottled after measurements were refreshed for the drag build. The prior CPU throttle and software tables below are from workout-6. Those orbit runs step angles directly and do not measure input smoothing. Use the drag results for that comparison.
+
 The local Chrome player runs Romanian deadlifts with a real requestAnimationFrame clock on the same PC throughout. Each test runs alone. The reference is 927c39b. The 1180 by 820 viewport uses the landscape iPad pixel ratio. These measurements do not establish Safari or iPad performance.
 
 Hardware was ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 SUPER (0x00002783) Direct3D11 vs_5_0 ps_5_0, D3D11). The software path was ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver).
@@ -16,16 +30,16 @@ Run node demo-3d/app-tests/speed.cjs before 1 or replace before with after and 1
 
 | Viewport | Mode | Interval | Misses | CPU | GPU query | M fragments | M work | Scale |
 |---|---|---|---|---|---|---|---|---|
-| 1180x820@2 | play | 34.7/34.8 -> 6.9/7.1 | 160 -> 2 | 1/1.3 -> 0.6/0.8 | 34.54/35.2 -> 6.96/7.47 | 33.19 -> 7.98 | 35.34 -> 7.61 | 1 -> 1 |
-| 1180x820@2 | spin | 6.9/7.1 -> 6.9/7.1 | 0 -> 0 | 1/1.5 -> 0.8/1.9 | 6.92/7.18 -> 6.8/7.43 | 25.67 -> 8.18 | 28.04 -> 7.96 | 1 -> 1 |
-| 820x1180@2 | play | 34.7/34.8 -> 6.9/7 | 160 -> 0 | 0.9/1.2 -> 0.5/0.9 | 34.71/35.05 -> 6.94/7.47 | 18.28 -> 4.18 | 20.71 -> 4.08 | 1 -> 1 |
-| 820x1180@2 | spin | 6.9/7 -> 6.9/7 | 0 -> 0 | 0.9/1.2 -> 0.7/2.2 | 6.9/10.64 -> 6.91/7.18 | 18.11 -> 4.18 | 20.31 -> 4.1 | 1 -> 1 |
-| 390x844@3 | play | 34.7/34.8 -> 6.9/7 | 160 -> 0 | 0.8/1 -> 0.6/0.9 | 34.67/35.08 -> 6.92/7.93 | 6.68 -> 5.7 | 7.48 -> 5.55 | 1 -> 1 |
-| 390x844@3 | spin | 6.9/7 -> 6.9/7 | 0 -> 0 | 0.8/1 -> 0.6/1.7 | 6.94/7.15 -> 6.94/7.65 | 6.69 -> 5.83 | 7.48 -> 5.82 | 1 -> 1 |
-| 2560x1440@1 | play | 34.7/34.8 -> 7/7 | 160 -> 0 | 0.9/1.1 -> 0.6/0.8 | 34.43/34.97 -> 6.99/7.69 | 32.66 -> 7.86 | 34.94 -> 7.53 | 1 -> 1 |
-| 2560x1440@1 | spin | 6.9/7.1 -> 6.9/7 | 0 -> 0 | 1/1.8 -> 0.6/1 | 6.87/8.61 -> 6.89/7.24 | 27.44 -> 7.97 | 29.83 -> 7.74 | 1 -> 1 |
-| 3840x2160@1 | play | 34.7/34.8 -> 6.9/7 | 160 -> 0 | 1/1.3 -> 0.5/0.6 | 34.59/35.49 -> 6.96/7.33 | 48.13 -> 19.38 | 52.74 -> 18.52 | 1 -> 1 |
-| 3840x2160@1 | spin | 6.9/7 -> 6.9/7.1 | 0 -> 0 | 1/1.2 -> 0.8/1.8 | 6.27/8.58 -> 6.91/7.2 | 47.68 -> 19.94 | 51.73 -> 19.55 | 1 -> 1 |
+| 1180x820@2 | play | 34.7/34.8 -> 6.9/7 | 160 -> 2 | 1/1.3 -> 0.4/0.6 | 34.54/35.2 -> 6.94/7.14 | 33.19 -> 7.98 | 35.34 -> 7.61 | 1 -> 1 |
+| 1180x820@2 | spin | 6.9/7.1 -> 6.9/7 | 0 -> 0 | 1/1.5 -> 0.4/0.6 | 6.92/7.18 -> 6.96/7.22 | 25.67 -> 8.18 | 28.04 -> 7.96 | 1 -> 1 |
+| 820x1180@2 | play | 34.7/34.8 -> 6.9/7 | 160 -> 0 | 0.9/1.2 -> 0.4/0.5 | 34.71/35.05 -> 6.95/7.12 | 18.28 -> 4.18 | 20.71 -> 4.08 | 1 -> 1 |
+| 820x1180@2 | spin | 6.9/7 -> 6.9/7.1 | 0 -> 0 | 0.9/1.2 -> 0.5/0.6 | 6.9/10.64 -> 6.95/7.22 | 18.11 -> 4.18 | 20.31 -> 4.1 | 1 -> 1 |
+| 390x844@3 | play | 34.7/34.8 -> 6.9/7 | 160 -> 0 | 0.8/1 -> 0.5/0.6 | 34.67/35.08 -> 6.94/7.73 | 6.68 -> 5.75 | 7.48 -> 5.67 | 1 -> 1 |
+| 390x844@3 | spin | 6.9/7 -> 6.9/7 | 0 -> 0 | 0.8/1 -> 0.5/0.6 | 6.94/7.15 -> 6.96/7.17 | 6.69 -> 5.89 | 7.48 -> 5.94 | 1 -> 1 |
+| 2560x1440@1 | play | 34.7/34.8 -> 6.9/7 | 160 -> 0 | 0.9/1.1 -> 0.4/0.7 | 34.43/34.97 -> 6.95/7.89 | 32.66 -> 7.86 | 34.94 -> 7.53 | 1 -> 1 |
+| 2560x1440@1 | spin | 6.9/7.1 -> 6.9/7 | 0 -> 0 | 1/1.8 -> 0.5/0.6 | 6.87/8.61 -> 6.93/7.49 | 27.44 -> 7.97 | 29.83 -> 7.74 | 1 -> 1 |
+| 3840x2160@1 | play | 34.7/34.8 -> 7/7 | 160 -> 0 | 1/1.3 -> 0.4/0.6 | 34.59/35.49 -> 6.96/8.65 | 48.13 -> 19.38 | 52.74 -> 18.52 | 1 -> 1 |
+| 3840x2160@1 | spin | 6.9/7 -> 6.9/7 | 0 -> 0 | 1/1.2 -> 0.6/0.7 | 6.27/8.58 -> 6.94/7.14 | 47.68 -> 19.94 | 51.73 -> 19.55 | 1 -> 1 |
 
 ## 4x CPU throttle
 
