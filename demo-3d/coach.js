@@ -283,6 +283,7 @@ uniform vec4 shadows[6];
 uniform float horizon;
 uniform vec4 wall;
 uniform vec2 wallUp;
+uniform float quick;
 uniform float profile,brush,legGap,legFront,sideView;
 uniform vec4 seams,hips,rims;
 float shoulder(float part){
@@ -365,6 +366,7 @@ void main(){
   // Weight isolated hits less than a continuous edge. This rounds
   // the ends of the lines where three different parts touch.
   for(int i=0;i<6;i++){
+    if(i==4&&quick>0.)break;
     vec2 sampleEdge=ring(c,directions[i]);
     e=max(e,sampleEdge.x);
     hits+=sampleEdge.y;
@@ -372,7 +374,7 @@ void main(){
   }
   // Refine narrow junctions where a stroke meets the silhouette.
   // Interleave directions at three radii for round caps even at 4K.
-  if(e>0.&&e<=1.&&hits<3.23){
+  if(quick==0.&&e>0.&&e<=1.&&hits<3.23){
     vec2 dir=vec2(.995,.098);
     for(int i=0;i<20;i++){
       if(i==8)dir=vec2(.76,0.);
@@ -477,21 +479,22 @@ function pieces(p,emit){
 }
 
 // Frame the union of the poses. No camera pumping during a rep.
-const clouds=new Map();
+const clouds=new Map(),shadowBounds=new Map();
 function bounds(id){
   if(clouds.has(id))return clouds.get(id);
-  const cloud=[];
+  const cloud=[],shadows=[];
   const c=metadata(id),marks=[0,...c.phases,...Array.from({length:21},(_,i)=>i*(c.n-1)/20)].sort((a,b)=>a-b);
   for(let i=0;i<marks.length;i++){
     for(const f of [marks[i],(marks[i]+marks[i-1])/2].slice(0,i?2:1)){
       const p=pose(id,f);
+      shadows.push(...p.shadows);
       cloud.push([p.head[3],14],[p.hip,13]);
       for(const b of p.sides)cloud.push([b.sh,7],[b.knee,7],[b.ankle,9],
         [add(b.ankle,b.toe,12),10],[b.h,11],[b.elbow,5],[b.hand,b.palm?8:5]);
       for(const d of p.weights)cloud.push([d.c,16]);
     }
   }
-  clouds.set(id,cloud);
+  clouds.set(id,cloud);shadowBounds.set(id,shadows);
   return cloud;
 }
 function camera(id,ratio,turn,tilt,compare){
@@ -516,9 +519,17 @@ function camera(id,ratio,turn,tilt,compare){
 // outstretched hands. Round outwards to avoid resizing for every degree.
 function crop(id,w,h,turn,tilt){
   const cam=camera(id,w/h,turn,tilt);
-  const pad=metadata(id).wall?Infinity:20;
-  const size=(extent,n)=>min(n,Math.ceil((extent+pad)*w/cam.cw/128)*128);
-  const width=size(cam.extent[0],w),height=size(cam.extent[1],h);
+  // Preserve the camera, trim the margin. Include the actual
+  // projected contact shadows, even outside the body envelope.
+  let [ex,ey]=cam.extent;
+  ex+=4;ey+=8;
+  for(const q of shadowBounds.get(id)){
+    const [x,y]=cam.project(q);
+    ex=max(ex,2*abs(x)+24);ey=max(ey,2*abs(y)+21);
+  }
+  const wall=metadata(id).wall;
+  const size=(extent,n)=>wall?n:min(n,Math.ceil(extent*w/cam.cw/32)*32);
+  const width=size(ex,w),height=size(ey,h);
   return {cam,w,h,width,height,left:Math.floor((w-width)/2),top:Math.floor((h-height)/2)};
 }
 
@@ -526,7 +537,7 @@ function create(canvas) {
   const gl=canvas.getContext('webgl',{alpha:false,antialias:false,depth:false,stencil:false});
   if(!gl) throw Error('WebGL unavailable');
   const geo=geometry();
-  const limit=min(2048,gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+  const limit=min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
   let objects=[],body,edge,resolve,triangle,vertex,index,mask,ink,width,height;
   let lost=false,last;
   function own(type) {
@@ -584,7 +595,7 @@ function create(canvas) {
     gl.disable(gl.DITHER);
     gl.enableVertexAttribArray(0);
     body=program(bodyVS,bodyFS,'model flex shrug scale paint pixel hot decal1 decal2 decal3 decal4 radii2 radii hem cloth knuckle eyeL eyeR');
-    edge=program(quadVS,edgeFS,'directions offset cm shadows horizon profile brush legGap legFront sideView seams wall wallUp hips rims');
+    edge=program(quadVS,edgeFS,'quick directions offset cm shadows horizon profile brush legGap legFront sideView seams wall wallUp hips rims');
     gl.useProgram(edge.prog);
     gl.uniform2fv(edge.directions,[1,0,.707,.707,.924,.383,.383,.924,.5,0,.354,.354]);
     resolve=program(quadVS,resolveFS,'quarterPixel origin span radius');
@@ -593,6 +604,7 @@ function create(canvas) {
     triangle=buffer(new Float32Array([-1,-1,3,-1,-1,3]));
     mask=target(true);ink=target(false);
   }
+  const matrix=new Float32Array(16);
   function draw(frame=0,turn,tilt,id='goblet',override,compare,region){
     if(!views[id]){fault('Unknown move '+id);id='goblet';}
     if(tilt===undefined)tilt=turn===undefined?views[id][1]:0;
@@ -607,6 +619,7 @@ function create(canvas) {
     const cam=region?.cam||camera(id,w/h,turn,tilt,compare);
     const {right,eye,vertical}=cam;
     const p=pose(id,frame,override);
+    if(region)region.pose=p;
     const drawList=[];
     pieces(p,(...args)=>drawList.push(args));
     gl.bindBuffer(gl.ARRAY_BUFFER,vertex);
@@ -620,10 +633,15 @@ function create(canvas) {
     // Each tile reads a halo of part IDs, including across tile seams.
     const stroke=max(.515,(region?.cssPixel||dy)*.4);
     const gutter=Math.ceil(2*stroke/min(dx,dy))+2;
-    const side=Math.floor(limit/factor)-2*gutter;
+    // Fit tall tablets in one pass within the same 4 MP buffer budget.
+    const single=(w+2*gutter)*(h+2*gutter)*factor**2<=2048**2;
+    const side=Math.floor((single?limit:min(2048,limit))/factor)-2*gutter;
     // Balance tiles so even a narrow remainder costs no extra fill.
     const tw=Math.ceil(w/Math.ceil(w/side)),th=Math.ceil(h/Math.ceil(h/side));
-    const W=(tw+2*gutter)*factor,H=(th+2*gutter)*factor;
+    // Fractional AA densities still map the same physical tile to
+    // the same integer output pixels. Round only the scratch buffers.
+    const paddedW=tw+2*gutter,paddedH=th+2*gutter;
+    const W=Math.ceil(paddedW*factor),H=Math.ceil(paddedH*factor);
     if(width!==W||height!==H){
       width=W;height=H;mask.resize();ink.resize();
     }
@@ -635,7 +653,7 @@ function create(canvas) {
       return {text,x:.5+x/cam.cw,y:.5-y/cam.ch};
     });
     function tile(x,y,n,m){
-      const cw=W*dx/factor,ch=H*dy/factor;
+      const cw=paddedW*dx,ch=paddedH*dy;
       const shiftX=centerX+(x+(tw-w)/2)*dx,shiftY=centerY+(y+(th-h)/2)*dy;
       const horizon=cam.horizon-shiftY;
       const project=v=>{const [a,b]=cam.project(v);return [a-shiftX,b-shiftY]};
@@ -652,6 +670,7 @@ function create(canvas) {
       gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
       const empty=[500,500,1,0,1,1];
       const xy=v=>[dot(v,right),dot(v,vertical)];
+      let decals=true,eyes=true;
       function paint(mesh,transform,key,part,b) {
         // Cull static surfaces wholly outside this padded tile.
         const [offset,count,mid,bound]=geo.meshes[mesh];
@@ -662,8 +681,11 @@ function create(canvas) {
         const side=b?.s||0;
         const far=smooth(.12,.87,-side*dot(eye,R));
         const shade=k=>colors[k].length===1?colors[k][0]:mix(colors[k][0],colors[k][1],far);
-        const m=[];
-        for(const v of transform)m.push(...xy(v),dot(v,eye),0);
+        const m=matrix;
+        for(let i=0;i<3;i++){
+          const v=transform[i];m[4*i]=dot(v,right);m[4*i+1]=dot(v,vertical);m[4*i+2]=dot(v,eye);
+        }
+        m[14]=dot(transform[3],eye);
         [m[12],m[13]]=project(transform[3]);m[15]=1;
         gl.uniform1f(body.shrug,part===1?p.shrug||0:0);
         gl.uniform4f(body.flex,part===1?p.bend||0:0,p.backOnly?1:.28,p.supine?30.5:40,
@@ -673,7 +695,7 @@ function create(canvas) {
         const code=mesh==='rim'?15+2*p.weights.indexOf(b)+(dot(transform[2],b.dir)>0?1:0):part;
         gl.uniform4f(body.paint,...shade(key),code/255);
         // Screen-space ovals stay round when a limb points at the lens.
-        const spots=[];
+        let q=empty,g=empty,h3=empty,h4=empty;
         for(const mark of p.marks){
           if(!mark.parts.includes(mesh)||mark.s&&mark.s!==side)continue;
           const facing=dot(mark.normal,eye);
@@ -681,13 +703,17 @@ function create(canvas) {
           if(k<.025)continue;
           const v=xy(mark.dir),l=len(v);
           const r=k*mark.width;
-          spots.push([...project(mark.c),...(l<.001?[1,0]:unit(v)),hypot(r,k*l*mark.length),r]);
+          const spot=[...project(mark.c),...(l<.001?[1,0]:unit(v)),hypot(r,k*l*mark.length),r];
+          if(q===empty)q=spot;else if(g===empty)g=spot;else if(h3===empty)h3=spot;else h4=spot;
         }
-        const [q=empty,g=empty,h3=empty,h4=empty]=spots;
-        gl.uniform4fv(body.decal1,q.slice(0,4));gl.uniform4fv(body.decal2,g.slice(0,4));
-        gl.uniform4fv(body.decal3,h3.slice(0,4));gl.uniform4fv(body.decal4,h4.slice(0,4));
-        gl.uniform4f(body.radii2,h3[4],h3[5],h4[4],h4[5]);
-        gl.uniform4f(body.radii,q[4],q[5],g[4],g[5]);
+
+        if(decals||q!==empty){
+          gl.uniform4f(body.decal1,q[0],q[1],q[2],q[3]);gl.uniform4f(body.decal2,g[0],g[1],g[2],g[3]);
+          gl.uniform4f(body.decal3,h3[0],h3[1],h3[2],h3[3]);gl.uniform4f(body.decal4,h4[0],h4[1],h4[2],h4[3]);
+          gl.uniform4f(body.radii2,h3[4],h3[5],h4[4],h4[5]);
+          gl.uniform4f(body.radii,q[4],q[5],g[4],g[5]);
+          decals=q!==empty;
+        }
         let trim;
         const end=(a,c,t,color,r)=>{
           const d=xy(unit(sub(c,a)));
@@ -702,7 +728,7 @@ function create(canvas) {
         }else gl.uniform4f(body.cloth,0,0,0,0);
         if(mesh==='gripping')gl.uniform4f(body.knuckle,...project(b.hand),fist,(side===1?7:8)/255);
         else gl.uniform4f(body.knuckle,0,0,0,0);
-        for(const s of [-1,1]){
+        if(eyes||mesh==='skull')for(const s of [-1,1]){
           const loc=s===1?body.eyeR:body.eyeL;
           if(mesh==='skull'){
             const visible=smooth(.06,.39,dot(eye,add(mul(head[0],.91),head[1],s*.43)))
@@ -711,7 +737,8 @@ function create(canvas) {
             gl.uniform3f(loc,...project(pos),visible*.95);
           }else gl.uniform3f(loc,0,0,0);
         }
-        gl.uniform3fv(body.hot,shade('hot'));
+        eyes=mesh==='skull';
+        if(decals)gl.uniform3fv(body.hot,shade('hot'));
         gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,offset);
       }
       for(const args of drawList)paint(...args);
@@ -721,6 +748,7 @@ function create(canvas) {
       gl.bindFramebuffer(gl.FRAMEBUFFER,ink.fb);
       gl.bindTexture(gl.TEXTURE_2D,mask.tex);gl.useProgram(edge.prog);
 
+      gl.uniform1f(edge.quick,region?.quick?1:0);
       gl.uniform2f(edge.offset,stroke/cw,stroke/ch);
       gl.uniform2f(edge.cm,cw,ch);
       gl.uniform1f(edge.sideView,dot(eye,R));
@@ -758,10 +786,12 @@ function create(canvas) {
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
       gl.viewport(x,y,n,m);gl.useProgram(resolve.prog);
       // Four bilinear taps cover a 4x4, 3x3 or 2x2 grid exactly.
-      const step=factor===3?2/3:factor===4?1:0;
+      // At 2x, allow a small footprint outside the pixel to soften
+      // quantisation on shallow slopes and contrasting colour edges.
+      const step=factor===3?2/3:factor===4?1:.295*factor;
       gl.uniform2f(resolve.quarterPixel,step/W,step/H);
-      gl.uniform2f(resolve.origin,gutter*factor/W,gutter*factor/H);
-      gl.uniform2f(resolve.span,n*factor/W,m*factor/H);
+      gl.uniform2f(resolve.origin,gutter/paddedW,gutter/paddedH);
+      gl.uniform2f(resolve.span,n/paddedW,m/paddedH);
       // At thumbnail size the subpixel samples already cover the
       // whole line. A second threshold would sharpen away that AA.
       const radius=min(6*dy,stroke);

@@ -259,7 +259,8 @@ async function run(size){
  }
  console.log('PASS',name,count);
 }
-(async()=>{
+module.exports={open,setup,check,compact,setBrowser:b=>browser=b};
+if(require.main===module)(async()=>{
  const config=requireLaunch();
  if(slow)config.args.push('--use-angle=swiftshader','--enable-unsafe-swiftshader');
  browser=await chromium.launch(config);
@@ -269,7 +270,7 @@ async function run(size){
    console.log(renderer);
    if(slow||bench&&!filters.length){
      fs.mkdirSync(out,{recursive:true});
-     fs.writeFileSync(path.join(out,slow?'software.json':'results.json'),JSON.stringify({renderer,rows},null,2)+'\n');
+     fs.writeFileSync(path.join(out,slow?'../speed/software.json':'results.json'),JSON.stringify({renderer,rows},null,2)+'\n');
    }
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

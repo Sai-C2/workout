@@ -25,7 +25,7 @@ const {pathToFileURL}=require('node:url'),fs=require('node:fs'),assert=require('
      const w=canvas.width=out.width=480,h=canvas.height=out.height=460;
      const {add,mix,sub,unit,dot,cross}=CoachRig;
      const profiles=[];
-     for(const [id,f] of [['rdl',0],['pushup',51],['ohp',39],['goblet',34],['sideplank',34]]){
+     for(const grid of [4,2])for(const [id,f] of [['rdl',0],['pushup',51],['ohp',39],['goblet',34],['sideplank',34]]){
        const pose=CoachMoves.pose(id,f),b=pose.sides[0];
        for(const yaw of [-30,0,32,74]){
          const base=Coach3D.camera(id,w/h,yaw,10);
@@ -37,7 +37,7 @@ const {pathToFileURL}=require('node:url'),fs=require('node:fs'),assert=require('
            const project=v=>[dot(right,sub(v,center)),dot(vertical,sub(v,center))];
            const cam={...base,project,right,vertical,cw:w/12,ch:h/12,horizon:-100};
            target=geo.meshes[mesh][0];index=0;which=0;
-           coach.draw(f,yaw,10,id,undefined,undefined,{cam,w,h,width:w,height:h,left:0,top:0,samples:4});
+           coach.draw(f,yaw,10,id,undefined,undefined,{cam,w,h,width:w,height:h,left:0,top:0,samples:grid});
            x.drawImage(canvas,0,0);
            const pixels=x.getImageData(0,0,w,h).data;
            const range=shirt?151:76;
@@ -60,7 +60,7 @@ const {pathToFileURL}=require('node:url'),fs=require('node:fs'),assert=require('
                const residual=avg(i)-(4*(avg(i-6)+avg(i+6))-avg(i-12)-avg(i+12))/6;
                if(Math.abs(residual)>peak){peak=Math.abs(residual);row=i-range}
              }
-             profiles.push({id,mesh,yaw,sign,peak,row});
+             profiles.push({grid,id,mesh,yaw,sign,peak,row});
            }
          }
        }
@@ -72,7 +72,8 @@ const {pathToFileURL}=require('node:url'),fs=require('node:fs'),assert=require('
    profiles.sort((a,b)=>b.peak-a.peak);
    console.log(vertices,'vertices',profiles.length,'profiles',profiles.slice(0,6));
    assert.deepEqual(faults,[]);
-   assert(profiles.length>=60&&profiles.every(q=>q.peak<.42));
+   for(const grid of [4,2])assert(profiles.filter(q=>q.grid===grid).length>=60);
+   assert(profiles.every(q=>q.peak<.42));
    if(process.argv.includes('--crops')){
      const ids=await p.evaluate(()=>Object.keys(clips));
      for(let i=0;i<ids.length;i+=8){

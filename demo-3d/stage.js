@@ -7,6 +7,91 @@ const sky='#EEF2F5',ink='#16263F',font='system-ui, sans-serif';
 const {min,max,round,hypot}=Math;
 const clamp=(x,a,b)=>min(b,max(a,x));
 const pool={};
+// Submission time cannot distinguish a busy GPU from a limited RAF
+// clock. Compare actual delivery at successively cheaper sample grids.
+class Pacer {
+  constructor(){
+    this.level=this.count=this.elapsed=this.changed=0;
+    this.wait=60000;
+  }
+  idle(ms){
+    // A hold lets us observe the display with no GPU work in flight.
+    if(!(ms>0))return;
+    if(!this.idleCount){this.idleA=ms;this.idleCount=1;return}
+    if(this.idleCount===1){this.idleB=ms;this.idleCount=2;return}
+    this.idleCount=0;
+    const refresh=this.median(this.idleA,this.idleB,ms);
+    // A newly faster idle clock invalidates an old display limit.
+    if(this.period&&this.refresh>=this.period*.89&&refresh<this.period*.76){
+      this.period=this.count=0;
+    }
+    this.refresh=refresh;
+  }
+  median(a,b,c){return a+b+c-min(a,b,c)-max(a,b,c)}
+  select(level){
+    this.skip=this.level!==level;
+    this.level=level;
+  }
+  settle(level,period){
+    this.select(level);
+    this.period=period;
+    this.testing=false;
+    this.elapsed=this.changed=0;
+  }
+  sample(gap){
+    if(!(gap>0))return;
+    if(this.skip){this.skip=false;return} // ignore the switch/queued frame
+    this.elapsed+=gap;
+    if(!this.count){this.a=gap;this.count=1;return}
+    if(this.count===1){this.b=gap;this.count=2;return}
+    this.count=0;
+    const ms=this.median(this.a,this.b,gap);
+    if(this.testing){
+      // Keep the highest quality in the fastest vsync bucket.
+      if(ms<this.best*.89){this.best=ms;this.winner=this.level}
+      if(this.level===5&&this.best>80){
+        this.settle(5,ms);
+      }else if(this.level===5||ms<19||this.aaOnly){
+        this.settle(this.winner,this.best);
+      }else this.select(ms>80?5:this.level+1);
+      return;
+    }
+    if(this.period){
+      // Isolated late frames and borderline jitter never trigger a scan.
+      this.changed=ms>this.period*1.28||ms<this.period*.76?this.changed+1:0;
+      if(this.changed<3){
+        if(this.elapsed<this.wait||!this.level&&this.period<19)return;
+        this.wait=min(480000,this.wait*2);
+      }
+      const faster=ms<this.period*.76;
+      this.period=0;
+      // Under increasing load continue down from the current setting.
+      if(this.level&&(this.changed<3||faster)){
+        this.select(0);
+        return;
+      }
+    }
+    this.best=ms;this.winner=this.level;
+    this.aaOnly=ms<19;
+    // Never degrade when empty RAF callbacks have the same cadence.
+    if(ms<=this.refresh*1.12&&this.level&&ms>=29){
+      this.settle(0,ms);
+      return;
+    }
+    if(ms<13||ms<=this.refresh*1.12||this.aaOnly&&this.level||this.level===5){
+      this.settle(this.level,ms);
+      return;
+    }
+    this.testing=true;
+    this.select(this.level+1);
+  }
+  // Only extreme sustained overload (e.g. software GL) needs a smaller
+  // presentation buffer. The ordinary probe only changes supersampling.
+  get scale(){return this.level===5&&this.best>80 ? .88 : 1}
+  get grid(){return this.level?(192-12*this.level)/100:2}
+}
+if(typeof module!=='undefined'){module.exports=Pacer;return}
+const popupPacer=new Pacer();
 function release(host){
   const g=host.gpu;
   if(!g)return;
@@ -38,13 +123,14 @@ function acquire(host){
 }
 function controls(s,el){
   if(s.bar?.isConnected)return;
+  s.backdrop=null;
   const bar=s.bar=document.createElement('div');
   bar.className='orbit';bar.setAttribute('role','group');bar.setAttribute('aria-label','Exercise view');
   const btn=(name,title,run)=>{
     const b=document.createElement('button');b.type='button';b.textContent=name;b.title=title;b.setAttribute('aria-label',title);
     b.onclick=()=>{run();s.syncButtons()};bar.append(b);return b;
   };
-  s.pause=btn('II','Pause demo',()=>{s.play=!s.play;if(!s.play&&(s.lag>=4||s.slow>=3)){s.turnTime=0;s.dirty=true}});
+  s.pause=btn('II','Pause demo',()=>{s.play=!s.play;if(!s.play){s.turnTime=0;s.dirty=true;present(s,0)}});
   s.speedButton=btn('1x','Playback speed',()=>{s.speed=s.speed===1?.5:s.speed===.5?.75:1});
   s.views=[];
   for(const [name,yaw] of [['Front',90],['Side',0],['Back',-90],['Top',0],['Reset',null]]){
@@ -63,7 +149,7 @@ function controls(s,el){
     let d;
     target.onpointerdown=e=>{
       if(!e.isPrimary||e.button!==0||e.clientX<18||e.clientX>innerWidth-18){d=null;return}
-      d={id:e.pointerId,x:e.clientX,y:e.clientY,a:s.yaw,t:s.tilt};
+      d={id:e.pointerId,x:e.clientX,y:e.clientY,a:s.yaw,t:s.tilt,w:surface.clientWidth,h:surface.clientHeight};
       if(e.pointerType==='mouse')target.setPointerCapture(d.id);
     };
     target.onpointermove=e=>{
@@ -75,7 +161,7 @@ function controls(s,el){
         d.active=true;
         target.setPointerCapture(d.id);
       }
-      s.orbit([d.a+(tilting?0:x*330/surface.clientWidth),clamp(d.t-y*140/(tilting?200:surface.clientHeight),0,90)]);
+      s.orbit([d.a+(tilting?0:x*330/d.w),clamp(d.t-y*140/(tilting?200:d.h),0,90)]);
     };
     target.onpointercancel=()=>d=null;
     target.onpointerup=()=>{if(tilting&&d?.active){
@@ -89,32 +175,47 @@ function controls(s,el){
 }
 // Use projected, depth-ordered body samples for occlusion. Keep text
 // outside the silhouette, reserving the top strip for the phase caption.
-function notes(s,x,labels,frame,r){
+function notes(s,x,labels,r){
   const {w,h,left,top}=r,c=CoachMoves.clips[s.id];
-  const {dot,mix}=CoachRig;
-  const p=CoachMoves.pose(s.id,frame),cam=s.region.cam;
-  const scale=max(w/cam.cw,h/cam.ch),blocks=[],taken=[];
-  const xy=v=>{const [a,b]=cam.project(v);return [left+w/2+a*scale,top+h/2-b*scale]};
-  function point(v,radius){
-    const [a,b]=xy(v);
-    blocks.push([a,b,radius*scale,dot(cam.eye,v)]);
+  const {dot}=CoachRig;
+  const {pose:p,cam}=s.region;
+  const widths=s.widths;
+  const measure=t=>{
+    const k=x.font+' '+t;
+    if(!widths.has(k))widths.set(k,x.measureText(t).width);
+    return widths.get(k);
+  };
+  const scale=max(w/cam.cw,h/cam.ch),blocks=s.blocks,taken=[];
+  let count=0;
+  // Linear orthographic projection lets us interpolate in screen
+  // space. Reuse the occlusion samples and project only endpoints.
+  function bone(a,b,r){
+    const [x,y]=cam.project(a),[u,v]=cam.project(b);
+    const z=dot(cam.eye,a),d=dot(cam.eye,b)-z;
+    for(let i=0;i<=(a===b?0:6);i++){
+      const t=i/6,block=blocks[count]??(blocks[count]=[]);
+      block[0]=left+w/2+(x+(u-x)*t)*scale;
+      block[1]=top+h/2-(y+(v-y)*t)*scale;
+      block[2]=r*scale;block[3]=z+d*t;
+      count++;
+    }
   }
-  const bone=(a,b,r)=>{for(let i=0;i<=6;i++)point(mix(a,b,i/6),r)};
-  point(p.head[3],13);bone(p.hip,p.shoulder,15);
+  bone(p.head[3],p.head[3],13);bone(p.hip,p.shoulder,15);
   for(const b of p.sides){
     bone(b.sh,b.elbow,6);bone(b.elbow,b.hand,5);
     bone(b.h,b.knee,10);bone(b.knee,b.ankle,6);
     bone(b.ankle,CoachRig.add(b.ankle,b.toe,14),8);
   }
   for(const d of p.weights)bone(CoachRig.add(d.c,d.dir,-10),CoachRig.add(d.c,d.dir,10),9);
+  blocks.length=count;
   const size=clamp(round(w/31),13,18),lh=size+3;
   x.textBaseline='middle';x.textAlign='center';x.font='650 '+size+'px '+font;
   if(!c.x){
-    const [,title,breath]=CoachMoves.timeline(s.id,frame).caption;
+    const [,title,breath]=p.caption;
     const cue=breath?'breathe '+breath:'',gap=cue?10:0;
-    const b=x.measureText(cue).width;
+    const b=measure(cue);
     x.font='750 '+(size+1)+'px '+font;
-    const a=x.measureText(title).width;
+    const a=measure(title);
     x.save();x.translate(left+w/2,top-r.caption/2);
     x.scale(min(1,(w-(s.o.full?12:78))/(a+b+gap)),1);
     x.fillStyle=ink;x.fillText(title,-(b+gap)/2,0);
@@ -125,22 +226,29 @@ function notes(s,x,labels,frame,r){
   const col=c.x?'#D23F1A':'#0B7A74';
   for(const [i,l] of labels.entries()){
     const px=left+l.x*w,py=top+l.y*h,depth=dot(cam.eye,p.labels[i].point);
-    const hidden=blocks.some(([a,b,r,z])=>z-depth>max(8,r/scale*.95)&&hypot(px-a,py-b)<r*.76);
+    const margin=s.occluded[i] ? .8 : .76;
+    const hidden=s.occluded[i]=blocks.some(([a,b,r,z])=>z-depth>max(8,r/scale*.95)&&(px-a)**2+(py-b)**2<(r*margin)**2);
     if(hidden&&!c.x)continue;
-    const lines=[''],limit=min(190,w*(c.x?.46:.29));
-    for(const word of l.text.split(' ')){
-      const k=lines.length-1,t=(lines[k]+' '+word).trim();
-      if(lines[k]&&x.measureText(t).width>limit)lines.push(word);else lines[k]=t;
+    if(s.wrap[i]?.w!==w){
+      const lines=[''],limit=min(190,w*(c.x?.46:.29));
+      for(const word of l.text.split(' ')){
+        const k=lines.length-1,t=(lines[k]+' '+word).trim();
+        if(lines[k]&&measure(t)>limit)lines.push(word);else lines[k]=t;
+      }
+      s.wrap[i]={lines,w,bw:max(...lines.map(measure))+14,bh:lh*lines.length+8};
     }
-    const bw=max(...lines.map(t=>x.measureText(t).width))+14,bh=lh*lines.length+8;
+    const {lines,bw,bh}=s.wrap[i];
     let best=Infinity,box;
     const test=(a,b,bias=0)=>{
       const dx=px-a,dy=py-b;
       let cost=hypot(dx,dy)+bias;
       // Prefer short leaders that leave the body directly.
-      if(cost<best)for(const [u,v,r] of blocks){
+      if(cost>=best)return;
+      for(const [u,v,r] of blocks){
         const q=clamp(((px-u)*dx+(py-v)*dy)/(dx*dx+dy*dy||1),0,1);
-        if(q>.15&&q<.9&&hypot(u-px+dx*q,v-py+dy*q)<r)cost+=5;
+        if(q>.15&&q<.9&&(u-px+dx*q)**2+(v-py+dy*q)**2<r*r){
+          cost+=5;if(cost>=best)return;
+        }
       }
       if(cost>=best||Math.abs(dx)<bw/2+5&&Math.abs(dy)<bh/2+5)return;
       if(taken.some(t=>Math.abs(t.a-a)<(t.bw+bw)/2+4&&Math.abs(t.b-b)<(t.bh+bh)/2+4))return;
@@ -151,14 +259,14 @@ function notes(s,x,labels,frame,r){
       box={a,b,bw,bh};best=cost;
     };
     const prior=s.boxes[i];
-    if(prior&&prior.w===w&&prior.h===h)test(prior.a,prior.b,-70);
-    for(let j=0;j<=12;j++)for(let k=0;k<=9;k++)
+    if(prior&&prior.area===r&&prior.bw===bw)test(prior.a,prior.b,-70);
+    if(!box||best>min(w,h)*.38)for(let j=0;j<=12;j++)for(let k=0;k<=9;k++)
       test(left+6+bw/2+(w-12-bw)*k/9,top+bh/2+(h-bh)*j/12);
     if(!box){
       if(c.x){x.fillStyle=col;x.fillText(l.text,left+w/2,top-r.caption/2,w-80)}
       continue;
     }
-    const {a,b}=box;taken.push(box);s.boxes[i]={...box,w,h};
+    const {a,b}=box;taken.push(box);s.boxes[i]={...box,area:r};
     s.pins.push({...box,px,py,i,hidden});
     if(!hidden){
       x.lineCap='round';x.beginPath();x.moveTo(px,py);x.lineTo(clamp(px,a-bw/2+9,a+bw/2-9),b);
@@ -184,13 +292,15 @@ window.makeStage=Poster=>class extends Poster {
     this.host=this.o.full||this.o.still?pool:{};
     this.speed=1;
     this.play=!this.o.still&&!RM;
-    this.elapsed=0;
+    this.pacer=this.host===pool?new Pacer():popupPacer;
+    this.widths=new Map();this.blocks=[];
   }
   initial(){return window.CoachMoves?.views?.[this.id]||[0,0]}
   orbit([yaw,tilt],name){
     this.turnTime=name?0:performance.now();
-    this.yaw=yaw;this.tilt=tilt;this.view=name;this.dirty=true;this.boxes=[];
-    this.syncButtons();
+    this.yaw=yaw;this.tilt=tilt;this.dirty=true;
+    if(name){this.boxes=[];this.occluded=[]}
+    if(this.view!==name){this.view=name;this.syncButtons()}
   }
   syncButtons(){
     if(!this.pause)return;
@@ -201,9 +311,10 @@ window.makeStage=Poster=>class extends Poster {
     for(const b of this.views)b.setAttribute('aria-pressed',b.textContent===this.view);
   }
   show(id){
+    this.layout=null;
     if(id!==this.id){
-      this.lag=this.lastDraw=0;
-      super.show(id);this.t=0;this.elapsed=0;
+      this.lastDraw=0;this.region=null;this.widths.clear();this.wrap=[];
+      super.show(id);this.t=0;
       this.orbit(this.initial(),'Reset');
     }
     this.dirty=true;
@@ -212,8 +323,9 @@ window.makeStage=Poster=>class extends Poster {
     }
   }
   get live(){
-    if(document.hidden||!this.on||!this.id)return false;
-    if(this.host===pool&&(!$('#dlg').hidden||this.o.still&&P))return false;
+    if(document.hidden||!this.on||!this.id){this.lastDraw=0;return false}
+    if(this.host===pool&&(!$('#dlg').hidden||this.o.still&&P)){this.lastDraw=0;return false}
+    if(!this.play&&this.moving&&(!this.turnTime||performance.now()-this.turnTime>110))this.dirty=true;
     if(!this.dirty&&(!this.play||this.failed||this.host.gpu?.lost||this.host.gpu?.failed))return false;
     if(!this.o.full){
       const r=this.cv.getBoundingClientRect();
@@ -225,39 +337,50 @@ window.makeStage=Poster=>class extends Poster {
   draw(dt){
     const interactive=!this.o.still&&(!this.o.full||P);
     const still=this.o.still&&(!this.play||RM);
-    if(interactive)controls(this,this.o.full?$('#player'):this.cv.parentNode);
+    if(interactive&&!this.bar?.isConnected)controls(this,this.o.full?$('#player'):this.cv.parentNode);
     if(!window.CoachMoves||!CoachMoves.clips[this.id])this.failed=true;
     if(this.failed)return this.fallback();
     const g=acquire(this.host);
     if(g.failed||g.lost)return this.fallback();
-    this.elapsed+=dt;
-    if(!this.dirty&&this.elapsed<1/30-.001)return;
-    if(this.play&&!still)this.t+=this.elapsed*this.speed;
-    this.elapsed=0;
     const c=CoachMoves.clips[this.id];
-    const f=this.frame=still||RM&&!this.play&&!this.t?c.i:CoachMoves.frameAt(this.id,this.t);
-    const r=this.prepare(),{h}=r;
-    const region=this.region=Coach3D.crop(this.id,r.pw,r.ph,this.yaw,this.tilt);
-    const {cam,width,height}=region;
-    region.cssPixel=cam.ch/h;
-    // Use delivered frames, including GPU/compositor delays. Reduce the
-    // sample count first. Only sustained slow drags may trade away pixels.
-    const now=performance.now(),dtMs=now-this.lastDraw;
-    this.lastDraw=now;
-    const turning=this.turnTime&&now-this.turnTime<100;
-    // Sustained slow playback can use 2x2 AA at the same device
-    // resolution. Re-sample at full quality on pause, even after a drag.
-    if(!this.play||still)this.lag=0;
-    else if(!turning)this.lag=clamp((this.lag||0)+(dtMs>52?1:dtMs<38?-.1:0),0,8);
-    if(turning&&this.wasTurning){
-      this.slow=clamp((this.slow||0)+(dtMs>44?1:dtMs<27?-1:0),0,12);
-    }else this.slow=0;
-    this.wasTurning=turning;
-    region.samples=this.slow>=3||this.lag>=4?2:width*height>1000000?3:4;
-    const quality=1-max(0,this.slow-5)*.06;
+    const now=performance.now(),turning=this.turnTime&&now-this.turnTime<110;
+    const moving=!!(this.play&&!still||turning);
+    if(this.play&&!still)this.t+=dt*this.speed;
+    const f=still||RM&&!this.play&&!this.t?c.i:CoachMoves.frameAt(this.id,this.t);
+    // Advance the clock through holds, repaint only on a pose or cue change.
+    let hold=-1,caption;
+    if(!c.x){
+      for(let j=0;j<=c.phases.length;j+=2){
+        if(f>=(j?c.phases[j-1]:0)&&f<=(c.phases[j]??c.n)){hold=j;break}
+      }
+      for(const cue of c.cap)if(f>=cue[0])caption=cue;
+    }
+    if(!this.dirty&&moving===this.moving&&(f===this.frame||
+        hold>=0&&hold===this.hold&&caption===this.caption)){
+      if(!this.lastDraw&&this.play)this.pacer.idle(dt*1000);
+      this.lastDraw=0;
+      return;
+    }
+    this.frame=f;this.hold=hold;this.caption=caption;
+    const r=this.prepare();
+    if(!this.region||this.region.w!==r.pw||this.region.h!==r.ph||
+        this.angle!==this.yaw||this.elevation!==this.tilt){
+      this.region=Coach3D.crop(this.id,r.pw,r.ph,this.yaw,this.tilt);
+      this.angle=this.yaw;this.elevation=this.tilt;
+    }
+    const region=this.region,{cam,width,height}=region;
+    region.cssPixel=cam.ch/r.h;
+    if(moving&&this.lastDraw)this.pacer.sample(now-this.lastDraw);
+    this.lastDraw=moving?now:0;
+    this.moving=moving;
+    // Short phone viewports have the thinnest strokes. Retain the
+    // dense grid there until the first sign of sustained pressure.
+    region.samples=moving?(r.ph<=760&&!this.pacer.level?4:this.pacer.grid):width*height>1000000?3:4;
+    region.quick=moving&&this.pacer.level>0;
+    const quality=moving?this.pacer.scale:1;
     const pw=max(1,round(width*quality)),ph=max(1,round(height*quality));
-    if(this.slow>=3){
-      clearTimeout(this.refine);
+    clearTimeout(this.refine);
+    if(turning&&!this.play){
       this.refine=setTimeout(()=>{this.turnTime=0;this.dirty=true},125);
     }
     if(g.cv.width!==pw)g.cv.width=pw;
@@ -274,17 +397,18 @@ window.makeStage=Poster=>class extends Poster {
       x.fillStyle='#A9B7C3';x.fillRect(0,floor-half,this.cv.width,2*half);
     }
     // The player bar sits on the same canvas, including during rest.
-    if(this.bar)this.bar.style.background=this.o.full?'transparent':ground?'#D5DDE4':sky;
+    const backdrop=this.o.full?'transparent':ground?'#D5DDE4':sky;
+    if(this.bar&&this.backdrop!==backdrop)this.bar.style.background=this.backdrop=backdrop;
     const dx=r.px+region.left,dy=r.py+region.top;
     if(quality===1)x.drawImage(g.cv,dx,dy);
     else x.drawImage(g.cv,dx,dy,width,height);
     if(this.dimTo){x.fillStyle='rgba(238,242,245,.48)';x.fillRect(0,0,this.cv.width,this.cv.height)}
     x.restore();
-    if(interactive)notes(this,x,labels,f,r);
-    this.bar?.classList.remove('unavailable');
+    if(interactive)notes(this,x,labels,r);
+    if(this.unavailable){this.bar?.classList.remove('unavailable');this.unavailable=false}
     this.draws=(this.draws||0)+1;
     this.dirty=false;
   }
-  fallback(){this.bar?.classList.add('unavailable');super.draw()}
+  fallback(){this.unavailable=true;this.bar?.classList.add('unavailable');super.draw()}
 };
 })();

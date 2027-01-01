@@ -35,8 +35,16 @@ function variant(id,view,params){
 }
 // Each phase has its own clock, including one-way mistakes and multi-step clips.
 // The value between keys stays fixed, e.g. through the entire plank hold.
-function timeline(id,frame){
+// Ease only the fractional interval adjoining a straight-limb
+// constraint. IK takes a square root there, so ordinary smoothstep
+// alone would leave a finite velocity as the joint locks.
+const stops={pushup:[13,70],pike:[13,67],climber:[5,17],'w-walkout':[27,69,84,126]};
+function timeline(id,frame,ease=true){
   const c=metadata(id),steps=[];
+  if(ease&&stops[id])for(const key of stops[id]){
+    const d=frame-key,r=abs(d);
+    if(r<1)frame=key+d*r*(2-r);
+  }
   for(let i=0;i<c.phases.length;i+=2)steps.push(smooth(c.phases[i],c.phases[i+1],frame));
   const t=(steps[0]||0)*(1-(steps[1]||0));
   let caption;
@@ -121,7 +129,7 @@ solvers.pushup=({t},{flare=.54,sag=0,bounce=0})=>{
     b.ankle=[0,8.5*s,z];b.knee=add(b.ankle,up(leg),40);
     Object.assign(b,{toe,footUp,lateral:Y});
     const wrist=[130*sin(start*rad),21*s,3.1];
-    b.elbow=ik(b.sh,wrist,29,29,[-1,s*flare,0]);
+    b.elbow=t===0?mix(b.sh,wrist,.5):ik(b.sh,wrist,29,29,[-1,s*flare,0]);
     open(b,wrist,Z,X);
     support(p,'toe'+s,add(add(b.ankle,toe,17.33),footUp,-6.37));
     support(p,'hand'+s,add(b.hand,Z,-2.2));
@@ -733,7 +741,7 @@ function comparison(id,f){
 }
 function mistake(id,frame,t){
   const options=variants[id],base=clips[id].base;
-  const time=timeline(base,comparison(id,frame));
+  const time=timeline(base,comparison(id,frame),false);
   if(id==='x-plank')time.t=t;
   if(id==='x-sideplank')time.t=1-t*(lift-options.rise)/(lift-restingHip);
   const p=solvers[base](time,id==='x-sideplank'?{}:options);
