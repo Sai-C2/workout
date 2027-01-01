@@ -1,0 +1,24 @@
+{
+  "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "rows": [
+    {
+      "name": "1180x820@2",
+      "place": "player",
+      "display": "2360x1640",
+      "canvas": "2360x1640",
+      "camera": "1560x1268",
+      "gl": "640x1268",
+      "samples": 2,
+      "play": [
+        173.6,
+        680.7,
+        0.88
+      ],
+      "spin": [
+        187.5,
+        361.2,
+        0.88
+      ]
+    }
+  ]
+}

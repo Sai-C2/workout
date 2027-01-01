@@ -1,0 +1,54 @@
+{
+  "size": [
+    390,
+    844,
+    3
+  ],
+  "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 SUPER (0x00002783) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "refresh": 7,
+  "n": 40,
+  "timer": true,
+  "play": {
+    "ms": [
+      7,
+      13.9
+    ],
+    "cpu": [
+      4.1,
+      6.7
+    ],
+    "gpu": [
+      6.86,
+      11.52
+    ],
+    "miss": 4,
+    "mp": 4.05,
+    "minScale": 1,
+    "aa": [
+      1.8,
+      4
+    ],
+    "fragments": 4.15
+  },
+  "spin": {
+    "ms": [
+      7,
+      13.9
+    ],
+    "cpu": [
+      6.4,
+      9.9
+    ],
+    "gpu": [
+      8.06,
+      13.46
+    ],
+    "miss": 13,
+    "mp": 5.82,
+    "minScale": 1,
+    "aa": [
+      4
+    ],
+    "fragments": 5.83
+  }
+}

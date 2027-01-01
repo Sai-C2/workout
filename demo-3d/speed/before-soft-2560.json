@@ -1,0 +1,53 @@
+{
+  "size": [
+    2560,
+    1440,
+    1
+  ],
+  "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "refresh": 7,
+  "n": 6,
+  "timer": true,
+  "play": {
+    "ms": [
+      534.9,
+      1972.4
+    ],
+    "cpu": [
+      1.5,
+      3.5
+    ],
+    "gpu": [
+      534.77,
+      625.9
+    ],
+    "miss": 671,
+    "mp": 9.12,
+    "minScale": 1,
+    "aa": [
+      2
+    ],
+    "fragments": 8.73
+  },
+  "spin": {
+    "ms": [
+      520.8,
+      541.9
+    ],
+    "cpu": [
+      1.3,
+      1.5
+    ],
+    "gpu": [
+      513.81,
+      522.59
+    ],
+    "miss": 369,
+    "mp": 9.12,
+    "minScale": 1,
+    "aa": [
+      2
+    ],
+    "fragments": 8.75
+  }
+}
