@@ -15,7 +15,10 @@ try{
   page.on('pageerror',e=>{console.log(e);errors.push(e.message)});
   page.on('console',e=>{if(e.type()!=='log')console.log(e.text())});
   await page.goto(pathToFileURL(join(root,'index-demo.html')).href+'?proof');
-  const studies=await page.evaluate(()=>{
+  const group=process.argv[2];
+  const ids=await page.evaluate(group=>Object.keys(views).filter(id=>!group||!!clips[id].x===(group==='bad')),group);
+  assert.equal(ids.length,group?group==='bad'?31:40:71);
+  const studies=await page.evaluate(ids=>{
     const {X,Y,Z,rad,add,unit}=CoachRig;
     const out=document.createElement('canvas'),g=out.getContext('2d');
     function start(w,h){
@@ -40,12 +43,12 @@ try{
       g.drawImage(canvas,130,122,260,175,i*300,j*200,300,200);
     }
     const arms=save();
-    start(1000,170*Object.keys(views).length);
-    for(const [i,id] of Object.keys(views).entries()){
+    start(1000,170*ids.length);
+    for(const [i,id] of ids.entries()){
       const f=clips[id].phases[1]*.86;
       for(let j=0;j<5;j++){
         const labels=coach.draw(f,j*63+8,12+19*j,id);
-        if(labels.length!==clips[id].tips.t.length)throw Error('Missing labels');
+        if(labels.length!==(clips[id].x?1:clips[id].tips.t.length))throw Error('Missing labels');
         g.drawImage(canvas,200*j,170*i+1,169,169);
       }
     }
@@ -57,7 +60,24 @@ try{
       gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,data);
       return data;
     };
-    for(const id of Object.keys(views)){
+    for(const id of ids){
+      // Check rendered pixels too. A correct tag on a missing mesh,
+      // or a decal that never faces the viewer, must fail the study.
+      const clip=clips[id],hot=clip.hot;
+      for(const region of hot.length?hot:[null]){
+        clip.hot=region?[region]:[];
+        let visible=false;
+        for(const [a,t] of [views[id],[0,0],[90,0],[-90,10],[180,5],[45,82]]){
+          coach.draw(clip.phases[1],a,t,id);
+          const p=pixels();
+          let count=0;
+          for(let i=0;i<p.length;i+=4)
+            if(p[i]>180&&p[i+1]<100&&p[i+2]<55)count++;
+          if(count>20){visible=true;break;}
+        }
+        if(visible!==!!region)throw Error('Check orange pixels '+id+' '+region);
+      }
+      clip.hot=hot;
       const preview=coach.draw(clips[id].i,undefined,undefined,id);
       if(!preview.every(l=>Number.isFinite(l.x+l.y)))throw Error('Bad thumbnail '+id);
       coach.draw(23,0,65,id);
@@ -68,21 +88,24 @@ try{
       if(!CoachRig.faults.splice(0).length||!pixels().some(v=>v<100))throw Error('Bad fallback');
     }
     return {arms,tilt,error:gl.getError()};
-  });
+  },ids);
   assert.equal(studies.error,0);
   for(const name of ['arms','tilt'])
-    writeFileSync(join(scratch,name+'-review.png'),Buffer.from(studies[name],'base64'));
+    writeFileSync(join(scratch,name+(group||'')+'-review.png'),Buffer.from(studies[name],'base64'));
   await page.goto(pathToFileURL(join(root,'index-demo.html')).href);
   await page.waitForFunction(()=>frame>1);
-  for(const id of await page.evaluate(()=>Object.keys(views))){
+  for(const id of ids){
     await page.selectOption('#move',id);
     const before=await page.evaluate(()=>frame);
     await page.mouse.move(80,410);await page.mouse.down();
     await page.mouse.move(320,135,{steps:6});await page.mouse.up();
-    assert(await page.evaluate(before=>turn>100&&tilt>55&&frame!==before,before));
+    assert(await page.evaluate(before=>Math.abs(turn-views[move.value][0])>160&&tilt>55&&frame!==before,before));
     await page.click('#toggle');
     const paused=await page.evaluate(()=>frame);
-    await page.click('#cue');
+    if(id.startsWith('x-')){
+      assert(await page.isVisible('#badge'));
+      assert(await page.evaluate(()=>badge.textContent===clips[clips[move.value].base].tips.bad[0]&&!leader.hidden));
+    }else await page.click('#cue');
     assert(await page.isVisible('#pin'));
     for(const [name,a,t] of [['Front',90,0],['Side',0,0],['Back',-90,0],['Top',await page.evaluate(()=>CoachMoves.topYaw(move.value)),90]]){
       await page.getByText(name,{exact:true}).first().click();
@@ -116,5 +139,5 @@ try{
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
   assert.deepEqual(errors,[]);
-  console.log('All clips: orbit, tilt, labels, fallback, drag, pause, presets, touch, recovery and resize OK');
+  console.log(ids.length,'clips: orange pixels, orbit, tilt, labels, fallback, drag, pause, presets, touch, recovery and resize OK');
 }finally{await browser.close();}

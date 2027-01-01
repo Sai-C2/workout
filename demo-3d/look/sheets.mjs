@@ -31,11 +31,12 @@ try{
   for(const id of ids){
     const result=await page.evaluate(id=>{
       const out=document.createElement('canvas'),ctx=out.getContext('2d');
-      const c=clips[id],flat=['pushup','floorpress','sideplank','plank','lytri','fly','pullover','climber','deadbug','revcrunch','hamwalk','superman','slbridge','bridge','c-child'].includes(id);
-      const keys=CoachMoves.keys[id]||[0,c.phases[1]];
+      const c=clips[id],flat=['pushup','floorpress','sideplank','plank','lytri','fly','pullover','climber','deadbug','revcrunch','hamwalk','superman','slbridge','bridge','c-child'].includes(c.base);
+      const keys=c.x?[0,c.i]:CoachMoves.keys[id]||[0,c.phases[1]];
       const cell=450,blocks=keys.length===4?2:1,width=cell*keys.length/blocks;
-      const rows=[['Default',...views[id]],['Front',90,0],['Side',0,0],['Back',-90,0],['Top',CoachMoves.topYaw(id),90]];
-      const sizes=flat?[258,225,245,225,245]:[442,442,442,442,285];
+      const [yaw,pitch]=views[id];
+      const rows=c.x?[[clips[c.base].tips.bad[0],yaw,pitch],['Turned',yaw+(yaw>55?-38:36),pitch+18],['On the way',yaw,pitch]]:[['Default',...views[id]],['Front',90,0],['Side',0,0],['Back',-90,0],['Top',CoachMoves.topYaw(id),90]];
+      const sizes=c.x?flat?[282,282,282]:[440,440,440]:flat?[258,225,245,225,245]:[442,442,442,442,285];
       const height=blocks*sizes.reduce((a,b)=>a+b+50,100);
       out.width=width;out.height=height;
       ctx.textBaseline='middle';ctx.textAlign='center';
@@ -43,22 +44,30 @@ try{
       for(let block=0;block<blocks;block++){
         const frames=blocks===2?keys.slice(block*2,block*2+2):keys;
         ctx.save();ctx.translate(0,block*height/blocks);
-        ctx.fillStyle='#16263f';ctx.font='bold 40px Arial';ctx.fillText(CoachMoves.titles[id]||c.title,width/2,28);
+        ctx.fillStyle='#16263f';ctx.font='bold 40px Arial';ctx.fillText(CoachMoves.titles[c.base]||clips[c.base].title,width/2,28,width-20);
         ctx.font=frames.length>2?'bold 36px Arial':'bold 30px Arial';
 
         for(const [i,f] of frames.entries()){
           const line=CoachMoves.timeline(id,f).caption;
-          ctx.fillText(line[1]+'  /  '+f,cell*(i+.5),77,cell-18);
+          if(c.x&&i)ctx.fillStyle='#D23F1A';
+          ctx.fillText(c.x?(i?'Not this':'Correct'):line[1]+'  /  '+f,cell*(i+.5),77,cell-18);
         }
         let y=100;
         for(const [j,[name,a,t]] of rows.entries()){
-          ctx.fillStyle='#2b4162';ctx.fillRect(0,y,width,50);
+          ctx.fillStyle=c.x&&!j?'#bc3518':'#2b4162';ctx.fillRect(0,y,width,50);
           ctx.fillStyle='white';ctx.font=frames.length>2?'bold 36px Arial':'bold 29px Arial';ctx.fillText(name,width/2,y+26);y+=50;
           canvas.width=cell*2;canvas.height=sizes[j]*2;
           for(const [i,f] of frames.entries()){
-            const labels=coach.draw(f,a,t,id);
+            const sample=j===2?c.i*.62:c.i;
+            const labels=c.x?i?coach.draw(sample,a,t,id,undefined,c.base):
+              coach.draw(CoachMoves.comparison(id,sample),a,t,c.base,undefined,id):coach.draw(f,a,t,id);
             if(!labels.every(l=>[l.x,l.y].every(x=>x>=0&&x<=1)))throw Error('Offscreen label');
             ctx.drawImage(canvas,i*cell,y,cell,sizes[j]);
+            if(c.x&&i&&!j){
+              const l=labels[0];
+              ctx.beginPath();ctx.arc(cell*(i+l.x),y+l.y*sizes[j],7.5,0,Math.PI*2);
+              ctx.fillStyle='#D23F1A';ctx.fill();ctx.lineWidth=3;ctx.strokeStyle='white';ctx.stroke();
+            }
           }
           ctx.fillStyle='white';for(let x=cell;x<width;x+=cell)ctx.fillRect(x-2,y,4,sizes[j]);y+=sizes[j];
         }

@@ -86,6 +86,11 @@ function geometry() {
       const back=z===6?10.02:9.2+2.4*smooth(17,36.5,z)-6.7*smooth(36.5,53,z)+.8*smooth(17,0,z);
       return [z,(x+back)/2,y,(x-back)/2];
     });
+  // Extra longitudinal samples for flexion and extension.
+  for(let i=shirt.length-1;i>0;i--){
+    const a=shirt[i-1],b=shirt[i],n=b[0]>36.5?1:Math.ceil((b[0]-a[0])/2);
+    for(let j=n-1;j>0;j--)shirt.splice(i,0,mix(a,b,j/n));
+  }
   loft('shirt',shirt,64);
   // Compress the fabric against the floor in supine poses.
   loft('resting',shirt.map(([z,x,y,c])=>a=>[max(-10,c+x*cos(a)),y*sin(a),z]),64);
@@ -126,10 +131,18 @@ function geometry() {
 const bodyVS=`
 attribute vec3 p;
 uniform mat4 model;
+uniform vec4 flex;
+uniform float shrug;
 uniform vec2 scale;
 varying vec2 screen;
 void main(){
-  vec3 q=(model*vec4(p,1.)).xyz;
+  float u=clamp((p.z-6.)/flex.z,0.,1.);
+  float bow=4.*u*(1.-u);
+  float front=smoothstep(-9.,4.,p.x);
+  float dx=flex.x*bow*(1.-flex.y*front)
+    +flex.w*front*min(1.,bow/.24);
+  float dz=shrug*smoothstep(34.,46.,p.z)*smoothstep(5.,17.,abs(p.y));
+  vec3 q=(model*vec4(p.x+dx,p.y,p.z+dz,1.)).xyz;
   screen=q.xy;
   gl_Position=vec4(q.xy*scale,q.z*(-.004),1.);
 }`;
@@ -137,7 +150,7 @@ const bodyFS=`
 precision highp float;
 uniform vec4 paint;
 uniform vec3 hot;
-uniform vec4 decal1,decal2;
+uniform vec4 decal1,decal2,decal3,decal4,radii2;
 uniform vec4 radii,hem,cloth,knuckle;
 uniform vec3 eyeL,eyeR;
 varying vec2 screen;
@@ -148,6 +161,7 @@ float oval(vec4 a,vec2 r){
 }
 void main(){
   float m=max(oval(decal1,radii.xy),oval(decal2,radii.zw));
+  m=max(m,max(oval(decal3,radii2.xy),oval(decal4,radii2.zw)));
   vec2 d=screen-hem.xy;
   vec2 local=vec2(dot(d,hem.zw),dot(d,vec2(-hem.w,hem.z)));
   vec4 col=paint;
@@ -174,7 +188,7 @@ uniform vec4 shadows[6];
 uniform float horizon;
 uniform vec4 wall;
 uniform vec2 wallUp;
-uniform float profile;
+uniform float profile,brush;
 uniform vec4 seams;
 float shoulder(float part){
   vec2 pt=part==5.?seams.xy:seams.zw;
@@ -186,6 +200,7 @@ float id(vec2 d){return floor(texture2D(image,uv+d*offset).a*255.+.5);}
 float edge(float c,vec2 d){
   float b=id(d);
   if(c==b) return 0.;
+  if((min(c,b)==3.||min(c,b)==4.)&&max(c,b)>=11.&&max(c,b)<=12.)return 1.-brush;
   if(c==1.&&(b==5.||b==6.))return shoulder(b);
   if(b==1.&&(c==5.||c==6.))return shoulder(c);
   if(c>=11.&&b>=11.&&b<14.&&c<14. && id(d*.62)==c)return 0.;
@@ -296,17 +311,19 @@ function bounds(id){
   clouds.set(id,cloud);
   return cloud;
 }
-function camera(id,ratio,turn,tilt){
+function camera(id,ratio,turn,tilt,compare){
+  if(metadata(id).base==='sideplank')turn+=90*smooth(55,90,tilt);
   const a=turn*rad,t=tilt*rad,right=[cos(a),-sin(a),0],flat=[sin(a),cos(a),0];
   const eye=add(mul(flat,cos(t)),Z,sin(t)),vertical=add(mul(Z,cos(t)),flat,-sin(t));
   let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity,back=Infinity;
-  for(const [p,r] of bounds(id)){
+  const points=compare?bounds(id).concat(bounds(compare)):bounds(id);
+  for(const [p,r] of points){
     const x=dot(right,p),y=dot(vertical,p);
     x0=min(x0,x-r);x1=max(x1,x+r);y0=min(y0,y-r);y1=max(y1,y+r);
     back=min(back,dot(flat,p)-r);
   }
   const cx=(x0+x1)/2,cy=(y0+y1)/2;
-  const ch=max(y1-y0+14,(x1-x0+14)/ratio),cw=ch*ratio;
+  const ch=max(y1-y0+8,(x1-x0+8)/ratio),cw=ch*ratio;
   const project=p=>[dot(right,p)-cx,dot(vertical,p)-cy];
   const horizon=-cy+2*cos(t)-sin(t)*(back-18)+smooth(43,78,tilt)*ch;
   return {right,eye,vertical,project,cw,ch,horizon};
@@ -373,15 +390,15 @@ function create(canvas) {
     objects=[];width=height=0;
     gl.disable(gl.DITHER);
     gl.enableVertexAttribArray(0);
-    body=program(bodyVS,bodyFS,'model scale paint hot decal1 decal2 radii hem cloth knuckle eyeL eyeR');
-    edge=program(quadVS,edgeFS,'offset cm shadows horizon profile seams wall wallUp');
+    body=program(bodyVS,bodyFS,'model flex shrug scale paint hot decal1 decal2 decal3 decal4 radii2 radii hem cloth knuckle eyeL eyeR');
+    edge=program(quadVS,edgeFS,'offset cm shadows horizon profile brush seams wall wallUp');
     resolve=program(quadVS,resolveFS,'quarterPixel');
     vertex=buffer(geo.xyz);
     index=buffer(geo.indices,gl.ELEMENT_ARRAY_BUFFER);
     triangle=buffer(new Float32Array([-1,-1,3,-1,-1,3]));
     mask=target(true);ink=target(false);
   }
-  function draw(frame=0,turn,tilt,id='goblet',override){
+  function draw(frame=0,turn,tilt,id='goblet',override,compare){
     if(!views[id]){fault('Unknown move '+id);id='goblet';}
     if(tilt===undefined)tilt=turn===undefined?views[id][1]:0;
     if(turn===undefined)turn=views[id][0];
@@ -389,7 +406,7 @@ function create(canvas) {
       fault('Invalid camera or frame');frame=turn=tilt=0;
     }
     tilt=max(0,min(90,tilt));
-    last=[frame,turn,tilt,id,override];
+    last=[frame,turn,tilt,id,override,compare];
     if(lost||!canvas.width||!canvas.height)return;
     const w=canvas.width,h=canvas.height;
     // Limit the two supersampled buffers on Retina devices.
@@ -399,7 +416,7 @@ function create(canvas) {
       width=W;height=H;mask.resize();ink.resize();
     }
     const p=pose(id,frame,override);
-    const {right,eye,vertical,project,cw,ch,horizon}=camera(id,w/h,turn,tilt);
+    const {right,eye,vertical,project,cw,ch,horizon}=camera(id,w/h,turn,tilt,compare);
     const [F,R,U]=p.body,head=p.head;
     gl.bindFramebuffer(gl.FRAMEBUFFER,mask.fb);
     gl.viewport(0,0,W,H);
@@ -419,6 +436,9 @@ function create(canvas) {
       const m=[];
       for(const v of transform)m.push(...xy(v),dot(v,eye),0);
       [m[12],m[13]]=project(transform[3]);m[15]=1;
+      gl.uniform1f(body.shrug,part===1?p.shrug||0:0);
+      gl.uniform4f(body.flex,part===1?p.bend||0:0,p.backOnly?1:.28,p.supine?30.5:40,
+        part===1?p.rackLift||0:0);
       gl.uniformMatrix4fv(body.model,false,m);
       gl.uniform4f(body.paint,...shade(key),part/255);
       // Screen-space ovals stay round when a limb points at the lens.
@@ -432,8 +452,10 @@ function create(canvas) {
         const r=k*mark.width;
         spots.push([...project(mark.c),...(l<.001?[1,0]:unit(v)),hypot(r,k*l*mark.length),r]);
       }
-      const [q=empty,g=empty]=spots;
+      const [q=empty,g=empty,h3=empty,h4=empty]=spots;
       gl.uniform4fv(body.decal1,q.slice(0,4));gl.uniform4fv(body.decal2,g.slice(0,4));
+      gl.uniform4fv(body.decal3,h3.slice(0,4));gl.uniform4fv(body.decal4,h4.slice(0,4));
+      gl.uniform4f(body.radii2,h3[4],h3[5],h4[4],h4[5]);
       gl.uniform4f(body.radii,q[4],q[5],g[4],g[5]);
       let trim;
       const end=(a,c,t,color,r)=>{
@@ -472,6 +494,7 @@ function create(canvas) {
     gl.uniform2f(edge.offset,stroke/cw,stroke/ch);
     gl.uniform2f(edge.cm,cw,ch);
     gl.uniform1f(edge.profile,abs(dot(eye,R)));
+    gl.uniform1f(edge.brush,metadata(id).base==='rdl'?smooth(.82,.97,abs(dot(eye,R))):0);
     gl.uniform1f(edge.horizon,horizon);
     const panel=xy([0,20,0]);
     gl.uniform4f(edge.wall,...project([p.wall||0,-25,0]),abs(panel[0])<1?1:panel[0],panel[1]);

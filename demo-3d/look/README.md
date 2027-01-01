@@ -1,6 +1,6 @@
-# WebGL demos for all 40 correct clips
+# WebGL demos for 40 correct clips and 31 mistakes
 
-Open [index-demo.html](index-demo.html) directly in Chrome. Select an exercise, drag sideways to turn and vertically to tilt, or use the arrow keys. Form tips cycles through the original cues and points to each moving landmark. The page loads clips.js, rig.js, moves.js and coach.js in that order.
+Open [index-demo.html](index-demo.html) directly in Chrome. Select an exercise, drag sideways to turn and vertically to tilt, or use the arrow keys. Form tips cycles through the original cues and points to each moving landmark. Select a Not this entry to see the original fault label and its moving pin. The page loads clips.js, rig.js, moves.js and coach.js in that order.
 
 ## Rebuild and review
 
@@ -8,21 +8,28 @@ Run from the repo root. The Chrome scripts use playwright-core in the sibling wo
 
 ```powershell
 node demo-3d/look/verify.cjs
-node demo-3d/look/browser.mjs
+node demo-3d/look/browser.mjs correct
+node demo-3d/look/browser.mjs bad
 node demo-3d/look/sheets.mjs
 ```
 
-The first and last commands also accept move IDs as arguments. The [sheets](../sheets) show two to four key poses in five views. The renderer also writes intermediate and oblique previews in the sibling tools folder.
+The verifier and sheet renderer accept move IDs as arguments. For parallel rendering, give two processes disjoint lists. The [sheets](../sheets) show two to four key poses in five views for correct moves. Each x- sheet pairs the fault with its correct counterpart at the same scale, in the default view, at an oblique angle and during the approach. The renderer also writes intermediate and oblique previews in the sibling tools folder.
 
 ## Adding a move
 
-1. Use the exact clip ID in `moves.js`. Register the default yaw, elevation, weight count and optional sheet frames using `define`. Write a solver taking a timeline and parameters. The timeline has the original frame, eased phase values in steps and a two-position progress value t. Use frame or individual steps for more complex sequences. For a future mistake, expose the relevant solver parameters and use `variant(id, params)` to call the original solver with the changed parameters and the mistake's own clock.
+1. Use the exact clip ID in `moves.js`. Register the default yaw, elevation, weight count and optional sheet frames using `define`. Write a solver taking a timeline and parameters. The timeline has the original frame, eased phase values in steps and a two-position progress value t. Use frame or individual steps for more complex sequences. Use `variant(id, view, params)` for a mistake. `comparison` maps the mistake to the appropriate part of the correct rep. `frameAt(id, seconds)` applies the app clock, including the hold and eased return for mistakes.
 2. Start with torso or setup for an arbitrary orientation. Solve both sides independently. Use support with a point on the floor for each active contact, for example `'knee'+s`. Each plant remains locked until that support disappears. Use grip and bell for hand weights. A shared weight lists both owners. Set working to 1 or -1 for unilateral poses. Add muscle landmarks in annotate and provide any extra label targets via anchors.
 3. Verify the new move. Geometry checks sample every quarter frame, use convex support tests on the posed mesh sections, and exclude intentional attachments. Inspect the resulting sheet and intermediate angles as well. Use the optional frame list for moves with multiple phases.
 
+## Verification details
+
+The extractor identifies hot muscle ellipses by their primitive tags and palette colours in index.html. When the reference archive is present it also compares the hot lists in poses.py. The shipped data adds hamwalk and four stretch highlights. Unilateral movements filter the marks to the working side. The climber uses both supporting shoulders and switches the quad with the driving knee. The Chrome study isolates each region in turn and looks for orange pixels on screen.
+
+The verifier checks every variant for its named fault at the endpoint. The straight body test applies at lockout only for x-pushup, since the hips intentionally sag during descent. In x-sideplank the shoulder starts stacked, then moves slightly around the fixed elbow as the hips descend. The front shoe in x-lunge rolls on its toe and is checked by the same unrolled contact metric as calf raises. Floor, reach, collision and grip limits remain active. The curved shirt and raised shoulders use the same displacements in the vertex shader and mesh checks.
+
 ## Drawing
 
-The renderer builds indexed surfaces once and updates their orthographic transforms during playback. Its coordinate system is in centimeters with X forward, Y to the person's right and Z up. The proof uses the procedural squat rig in JavaScript. It has no dependency on the previous Blender export or any network service.
+The renderer builds indexed surfaces once and updates their orthographic transforms during playback. Its coordinate system is in centimeters with X forward, Y to the person's right and Z up. The proof uses a procedural rig in JavaScript. It has no dependency on the previous Blender export or any network service.
 
 - `Coach3D.create(canvas)` owns one WebGL 1 context. Call `draw(frame, yaw, tilt, id)` with 0 for the right side, 90 for front and 270 for back. Tilt spans 0 to 90 degrees. Omit both angles for the default view. The return value contains cue text and normalized canvas coordinates. Inspect CoachRig.faults for recoveries. Call `dispose()` when retiring the renderer.
 - The first pass writes unlit RGB and a part number in the alpha channel of an RGBA8 texture with a depth buffer. The next pass compares nearby visible IDs. Joining segments share an ID, so elbows and knees remain continuous. The final pass downsamples the image. Each frame uses the same buffers unless the canvas changes size.

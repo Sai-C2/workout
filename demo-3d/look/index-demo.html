@@ -12,15 +12,17 @@ nav{display:flex;gap:.4rem;margin-top:1rem}
 button{font:inherit;font-weight:600;border-radius:10px;border:0;color:#16263f;background:#eef2f5;padding:.75rem 0;flex:1}
 #toggle{background:#16263f;color:white}
 p{color:#53647b;text-align:center}
-select{font:inherit;color:inherit;border:0;background:white}
+select{max-width:100%;font:inherit;color:inherit;border:0;background:white}
 figure{position:relative;margin:0}
 #pin{position:absolute;width:14px;height:14px;border:3px solid white;border-radius:50%;background:#16263f;transform:translate(-50%,-50%);pointer-events:none}
+#leader{position:absolute;height:2.2px;background:#D23F1A;box-shadow:0 0 0 1.4px white;pointer-events:none;transform-origin:0 50%}
+#badge{position:absolute;background:#D23F1A;border-radius:20px;padding:5px 11px;color:white;font-size:14px;font-weight:650;pointer-events:none;width:max-content;max-width:39%;text-align:center}
 #cue{width:100%;font-size:.95rem}
 </style>
 <main>
 <h1><select aria-label="Exercise" id="move"></select></h1>
 <figure>
-<canvas aria-label="Animated exercise. Drag to turn and tilt, or use the arrow keys." tabindex="0"></canvas><span id="pin" hidden></span></figure>
+<canvas aria-label="Animated exercise. Drag to turn and tilt, or use the arrow keys." tabindex="0"></canvas><span id="leader" hidden></span><span id="badge" hidden></span><span id="pin" hidden></span></figure>
 <nav><button id="toggle">Pause</button><button data-angle="90">Front</button><button data-angle="0">Side</button><button data-angle="-90">Back</button><button data-angle="0" data-tilt="90">Top</button></nav>
 <p id="caption"></p><button id="cue">Form tips</button>
 <p>Drag to turn and tilt</p>
@@ -33,24 +35,86 @@ figure{position:relative;margin:0}
 const canvas=document.querySelector('canvas'),coach=Coach3D.create(canvas);
 const {views,metadata,clips}=CoachMoves,move=document.querySelector('#move');
 for(const id in views)move.add(new Option(CoachMoves.titles[id]||metadata(id).title||id,id));
+const badge=document.querySelector('#badge'),leader=document.querySelector('#leader');
 const cue=document.querySelector('#cue'),pin=document.querySelector('#pin');
-let tip=-1,turn=27,tilt=9,frame=0,last=0,playing=!location.search.includes('proof'),drag;
+let seconds=0,tip=-1,turn=27,tilt=9,frame=0,last=0,playing=!location.search.includes('proof'),drag;
+// Pick a clear label position for the whole repetition. Only the pin
+// and leader need to move during playback at a fixed viewing angle.
+let layoutKey,placement;
+function placeBadge(w,h,bw,bh){
+  const id=move.value,key=[id,w,h,bw,bh,turn,tilt].join('/');
+  if(key===layoutKey)return placement;
+  const {cw,ch,project}=Coach3D.camera(id,w/h,turn,tilt);
+  const xy=p=>{const [x,y]=project(p);return [w*(.5+x/cw),h*(.5-y/ch)]};
+  const obstacles=[];
+  const point=(p,r)=>obstacles.push([...xy(p),r*w/cw+6]);
+  function bone(a,b,r){
+    for(let i=0;i<=4;i++)point(CoachRig.mix(a,b,i/4),r);
+  }
+  let anchor;
+  for(const f of [0,6,9,clips[id].i]){
+    const p=CoachMoves.pose(id,f);
+    point(p.head[3],14);bone(p.hip,p.shoulder,17);
+    for(const b of p.sides){
+      bone(b.sh,b.elbow,6);bone(b.elbow,b.hand,5);
+      bone(b.h,b.knee,10);bone(b.knee,b.ankle,6);point(b.ankle,14);
+    }
+    for(const d of p.weights)point(d.c,16);
+    anchor=xy(p.labels[0].point);
+  }
+  const gap=(v,a,size)=>Math.max(0,a-v,v-a-size);
+  let best=Infinity;
+  for(let i=0;i<=12;i++)for(let j=0;j<=22;j++){
+    const left=8+(w-bw-16)*i/12,top=8+(h-bh-16)*j/22;
+    let score=Math.hypot(anchor[0]-left-bw/2,anchor[1]-top-bh/2);
+    for(const [x,y,r] of obstacles){
+      const dx=gap(x,left,bw),dy=gap(y,top,bh);
+      if(dx*dx+dy*dy<r*r)score+=50;
+      if(score>=best)break;
+    }
+    if(score<best){best=score;placement={left,top};}
+  }
+  // When the body fills the viewport, the caption row below can
+  // give a much shorter leader (in particular for a heel cue).
+  if(h-anchor[1]+bh/2<best){
+    placement={left:Math.max(6,Math.min(w-bw-6,anchor[0]-bw/2)),top:h+4};
+  }
+  layoutKey=key;
+  return placement;
+}
 function draw(){
   const labels=coach.draw(frame,turn,tilt,move.value);
   const [,title,breath]=CoachMoves.timeline(move.value,frame).caption||[];
   const caption=document.querySelector('#caption');
-  const line=[title,breath&&'Breathe '+breath].filter(Boolean).join('  /  ');
+  const line=clips[move.value].x?'Not this':[title,breath&&'Breathe '+breath].filter(Boolean).join('  /  ');
   if(caption.textContent!==line)caption.textContent=line;
-  const label=labels?.[tip];
+  const bad=!!clips[move.value].x;
+  const label=labels?.[bad?0:tip];
+  pin.style.background=bad?'#D23F1A':'';
+  cue.style.color=bad?'#D23F1A':'';
+  badge.hidden=leader.hidden=!(bad&&label);
+  cue.hidden=bad;
+  canvas.parentElement.style.paddingBottom=bad?'74px':'';
+  caption.hidden=bad;
+  if(bad&&label){
+    if(badge.textContent!==label.text)badge.textContent=label.text;
+    const w=canvas.clientWidth,h=canvas.clientHeight,x=w*label.x,y=h*label.y;
+    const bw=badge.offsetWidth,bh=badge.offsetHeight;
+    const {left,top}=placeBadge(w,h,bw,bh);
+    badge.style.left=left+'px';badge.style.top=top+'px';
+    const dx=Math.max(left+12,Math.min(left+bw-12,x))-x,dy=top+bh/2-y;
+    leader.style.left=x+'px';leader.style.top=y-1+'px';
+    leader.style.width=Math.hypot(dx,dy)+'px';leader.style.transform='rotate('+Math.atan2(dy,dx)+'rad)';
+  }
   pin.hidden=!label;
   if(label){
-    pin.style.left=100*label.x+'%';pin.style.top=100*label.y+'%';
+    pin.style.left=100*label.x+'%';pin.style.top=canvas.clientHeight*label.y+'px';
   }
   const text=label?.text||'Form tips';
   if(cue.textContent!==text)cue.textContent=text;
 }
-cue.onclick=()=>{tip=tip+1===(metadata(move.value).tips?.t?.length||0)?-1:tip+1;draw()};
-move.onchange=()=>{[turn,tilt]=views[move.value];frame=0;tip=-1;draw()};
+cue.onclick=()=>{if(clips[move.value].x)return;tip=tip+1===(metadata(move.value).tips?.t?.length||0)?-1:tip+1;draw()};
+move.onchange=()=>{[turn,tilt]=views[move.value];seconds=frame=0;tip=-1;draw()};
 function resize(){
   const ratio=Math.min(devicePixelRatio,3);
   canvas.width=Math.round(canvas.clientWidth*ratio);
@@ -60,7 +124,8 @@ function resize(){
 new ResizeObserver(resize).observe(canvas);
 function animate(now){
   if(playing){
-    frame=(frame+Math.min(100,now-last)*.015)%metadata(move.value).n;
+    seconds+=Math.min(100,now-last)/1000;
+    frame=CoachMoves.frameAt(move.value,seconds);
     draw();
   }
   last=now; requestAnimationFrame(animate);
