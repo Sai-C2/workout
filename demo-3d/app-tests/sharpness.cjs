@@ -100,8 +100,8 @@ async function check(p,place){
    const w=Math.round(a.w*r),h=Math.round(a.h*r);
    const q=s.region;
    if(!q||Math.abs(w-q.w)>1||Math.abs(h-q.h)>1||q.samples<2)fail('undersized camera');
-   const copy=s.x.copyInfo,expected=[q.width,q.height,a.px+q.left,a.py+q.top,1,1,0,0];
-   if(!copy||copy.some((n,i)=>n!==expected[i]||!Number.isInteger(n))||copy.length!==8)fail('GL copy '+copy+' expected '+expected);
+   const copy=s.x.copyInfo,expected=[q.fixed?q.w:q.width,q.fixed?q.h:q.height,0,q.fixed?q.h-q.height:0,q.width,q.height,a.px+q.left,a.py+q.top,q.width,q.height,1,1,0,0];
+   if(!copy||copy.some((n,i)=>n!==expected[i]||!Number.isInteger(n))||copy.length!==14)fail('GL copy '+copy+' expected '+expected);
    if(q.width+2*q.left<q.w-1||q.height+2*q.top<q.h-1)fail('crop');
    if(s.id==='rdl'&&['player','popup'].includes(place)){
      const bg=s.x.getImageData(a.px+3,a.py+a.ph-2,1,1).data;
@@ -187,7 +187,7 @@ async function measure(p,place,spin){
      if(s.failed||!s.live)throw Error('not live '+s.id);
      if(before===s.draws)continue;
      frames.push(now-last);last=now;
-     min=Math.min(min,s.host.gpu.cv.width/s.region.width);
+     min=Math.min(min,s.region.pw/s.region.width);
    }
    s.play=false;await new Promise(r=>setTimeout(r,170));present(s,0);
    const sorted=frames.slice(4).sort((a,b)=>a-b);

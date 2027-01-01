@@ -61,15 +61,15 @@ async function run(){
 run().catch(e=>{console.error(e);process.exitCode=1});
 
 async function updateDuringWorkout(){
- const live=path.join(scratch,'live5');
+ const live=path.join(scratch,'live6');
  fs.mkdirSync(live,{recursive:true});
  for(const f of ['index.html','sw.js','icon-192.png','icon-180.png','icon-512.png','manifest.webmanifest'])
    fs.writeFileSync(path.join(live,f),require('node:child_process').execFileSync('git',['show','origin/main:'+f],{cwd:root,maxBuffer:4000000}));
- assert.equal(fs.readFileSync(path.join(live,'sw.js'),'utf8').replace('workout-5','workout-6'),fs.readFileSync(path.join(root,'sw.js'),'utf8').replaceAll('\r',''));
+ assert.equal(fs.readFileSync(path.join(live,'sw.js'),'utf8').replace('workout-6','workout-7'),fs.readFileSync(path.join(root,'sw.js'),'utf8').replaceAll('\r',''));
  version=live;
  const p=await open({serviceWorkers:'allow'});
  await ready(p);
- await p.waitForFunction(async()=>navigator.serviceWorker.controller&&(await caches.keys()).includes('workout-5'));
+ await p.waitForFunction(async()=>navigator.serviceWorker.controller&&(await caches.keys()).includes('workout-6'));
  await p.evaluate(()=>{
    start('q1d0',1);
    P.i=P.st.findIndex(x=>x.k==='set'&&x.id==='goblet'&&x.j===0);player();
@@ -85,16 +85,16 @@ async function updateDuringWorkout(){
  assert(prior[2]);
  version=root;
  await p.evaluate(async()=>{const r=await navigator.serviceWorker.ready;await r.update()});
- await p.waitForFunction(async()=> (await caches.keys()).join()==='workout-6');
+ await p.waitForFunction(async()=> (await caches.keys()).join()==='workout-7');
  await p.waitForTimeout(3000);
- assert(await p.evaluate(([n,i])=>window.openWorkout===P&&P.i===i&&P.t&&main.draws>n&&!main.pacer,prior));
+ assert(await p.evaluate(([n,i])=>window.openWorkout===P&&P.i===i&&P.t&&main.draws>n&&!main.follow,prior));
  await p.locator('#player .go[data-a=next]').click();
  const both=await log();assert.equal(both.length,2);assert.deepEqual(both[0],first[0]);
  const next=await p.evaluate(()=>P.i);
  await p.context().setOffline(true);
  await p.reload();await p.waitForFunction(()=>document.documentElement.dataset.ready);
  assert.deepEqual(await p.evaluate(()=>{
-   if(!main.pacer||unfinished()!==today()||S.logs[today()].done)return null;
+   if(!main.follow||unfinished()!==today()||S.logs[today()].done)return null;
    start('q1d0',1);return [P.i,S.logs[today()].ex.goblet.s.filter(s=>s.d)];
  }),[next,both]);
  await p.context().setOffline(false);
@@ -104,16 +104,16 @@ async function updateDuringWorkout(){
    const changed=new Promise(resolve=>navigator.serviceWorker.addEventListener('controllerchange',()=>resolve(),{once:true}));
    await r.update();await changed;
  });
- await p.waitForFunction(async()=> (await caches.keys()).join()==='workout-5'&&navigator.serviceWorker.controller?.state==='activated'&&
-    !(await (await caches.match('./')).text()).includes('class Pacer'));
+ await p.waitForFunction(async()=> (await caches.keys()).join()==='workout-6'&&navigator.serviceWorker.controller?.state==='activated'&&
+    !(await (await caches.match('./')).text()).includes('follow(dt)'));
  await p.context().setOffline(true);
  await p.reload();await p.waitForFunction(()=>document.documentElement.dataset.ready);
  assert.deepEqual(await p.evaluate(()=>{
-   if(main.pacer||unfinished()!==today()||S.logs[today()].done)return [!!main.pacer,unfinished(),today(),S.logs[today()]?.done];
+   if(main.follow||unfinished()!==today()||S.logs[today()].done)return [!!main.follow,unfinished(),today(),S.logs[today()]?.done];
    start('q1d0',1);return [P.i,S.logs[today()].ex.goblet.s.filter(s=>s.d)];
  }),[next,both]);
  await p.context().close();
- console.log('PASS 5 -> 6 -> 5 without reload, logged during update, manual offline resume at step',next,JSON.stringify(both));
+ console.log('PASS 6 -> 7 -> 6 without reload, logged during update, manual offline resume at step',next,JSON.stringify(both));
 }
 async function rollback(){
  let both;version=base;
@@ -134,18 +134,18 @@ async function rollback(){
      const keys=(await caches.keys()).filter(k=>k.startsWith('workout-'));
      if(keys.join()!=='workout-'+v||!navigator.serviceWorker.controller)return false;
      const c=await caches.open(keys[0]),page=await c.match('./');
-     return (await c.keys()).length===5&&page&&(await page.text()).includes('id="coach-runtime"')===(v===6)
+     return (await c.keys()).length===5&&page&&(await page.text()).includes('id="coach-runtime"')===(v===7)
    },v);
-   assert.equal(await p.evaluate(()=>!!window.Coach3D),v===6);
+   assert.equal(await p.evaluate(()=>!!window.Coach3D),v===7);
  };
  await ready(p);await confirm(3);
  await add(0);const one=await records();assert.equal(one.length,1);
- for(const [dir,v] of [[root,6],[base,3]]){
+ for(const [dir,v] of [[root,7],[base,3]]){
    version=dir;
    await ready(p);
    await p.evaluate(async()=>{const r=await navigator.serviceWorker.ready;await r.update()});
    await confirm(v);
-   if(v===6){
+   if(v===7){
      assert.deepEqual(await records(),one);await add(1);
      both=await records();assert.equal(both.length,2);assert.deepEqual(both.slice(0,1),one);
    }
@@ -154,7 +154,7 @@ async function rollback(){
    await p.reload();await p.waitForFunction(()=>document.documentElement.dataset.ready);
    await confirm(v);
    assert.deepEqual(await records(),both);
-   if(v===6){await p.evaluate(()=>move('fly'));await p.waitForFunction(()=>document.querySelector('.mvc').st.draws>=2)}
+   if(v===7){await p.evaluate(()=>move('fly'));await p.waitForFunction(()=>document.querySelector('.mvc').st.draws>=2)}
    await p.context().setOffline(false);
    console.log('workout-'+v,'online + offline',JSON.stringify(await records()));
  }
@@ -243,7 +243,25 @@ async function checks(p){
      await p.waitForTimeout(18);
    }
  }
- await swipe(X,Y,105,3);assert((await read())[0]>50);
+ const settled=()=>p.waitForFunction(()=>!document.querySelector('.mvc').st.aim);
+ await swipe(X,Y,105,3);await settled();assert((await read())[0]>50);
+ const tiltBox=await tool('Tilt').boundingBox(),yaw=(await read())[0];
+ await swipe(tiltBox.x+tiltBox.width/2,tiltBox.y+18,1,-48);
+ await settled();
+ const tilted=await read();
+ assert(Math.abs(tilted[1]-(34+48*.7-3*140/box.height))<.15&&tilted[0]===yaw,'tilt follows target');
+ const touch=(type,...points)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:points.map(([x,y],id)=>({x,y,id}))});
+ for(const second of [false,true]){
+   await touch('touchStart',[X,Y]);await touch('touchMove',[X+58,Y]);
+   await p.waitForFunction(()=>document.querySelector('.mvc').st.dragging);
+   if(second)await touch('touchStart',[X+58,Y],[X-40,Y]);
+   if(second)await settled();
+   await touch('touchCancel');await settled();
+   const angle=await read();await p.waitForTimeout(70);
+   assert.deepEqual((await read()).slice(0,2),angle.slice(0,2));
+ }
+ await tool('Front').focus();await p.keyboard.press('Enter');
+ assert.deepEqual((await read()).slice(0,2),[90,0]);
  if(vpDefault.width===390){
     const before=await read();await swipe(X,Y,2,-160);
     await p.waitForFunction(()=>document.querySelector('.pn').scrollTop>0);

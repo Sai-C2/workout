@@ -100,15 +100,15 @@ async function run(){
      let area=0;
      gl.viewport=function(x,y,w,h){area+=w*h;viewport.call(this,x,y,w,h)};
      s.lastDraw=0;s.pacer.level=i;s.pacer.best=33;s.dirty=true;present(s,.01);
-     if(!(area>0&&area<last)||s.host.gpu.cv.width!==s.region.width||s.host.gpu.cv.height!==s.region.height)
+     if(!(area>0&&area<last)||s.region.pw!==s.region.width||s.region.ph!==s.region.height)
        throw Error('sample grid '+i+' '+area+' vs '+last);
      last=area;
    }
    gl.viewport=viewport;
    s.pacer.best=120;s.lastDraw=0;s.dirty=true;present(s,.01);
-   if(s.host.gpu.cv.width>=s.region.width)throw Error('slow path');
+   if(s.region.pw>=s.region.width)throw Error('slow path');
    s.play=false;present(s,0);
-   if(s.host.gpu.cv.width!==s.region.width||s.region.samples<3||s.region.quick)throw Error('pause');
+   if(s.region.pw!==s.region.width||s.region.samples<3||s.region.quick)throw Error('pause');
    idle('paused');
    s.play=true;s.t=1.6;Object.defineProperty(document,'hidden',{configurable:true,value:true});
    idle('hidden');delete document.hidden;

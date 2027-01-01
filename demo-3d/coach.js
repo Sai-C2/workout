@@ -277,7 +277,7 @@ precision highp float;
 varying vec2 uv;
 uniform sampler2D image;
 uniform vec2 offset;
-uniform vec2 directions[6];
+uniform vec2 used,directions[6];
 uniform vec2 cm;
 uniform vec4 shadows[6];
 uniform float horizon;
@@ -296,7 +296,7 @@ float shoulder(float part){
        * (1.-farSide*(1.-smoothstep(10.,16.,r)));
 }
 const vec3 bg=vec3(238.,242.,245.)/255.;
-float id(vec2 d){return floor(texture2D(image,uv+d*offset).a*255.+.5);}
+float id(vec2 d){return floor(texture2D(image,(uv+d*offset)*used).a*255.+.5);}
 float edge(float c,vec2 d){
   float b=id(d);
   // Each of the four rim faces has its own visibility as the bells turn.
@@ -342,7 +342,7 @@ vec2 ring(float c,vec2 v){
   return vec2(max(max(a.x,a.y),max(a.z,a.w)),dot(a,vec4(1.)));
 }
 void main(){
-  vec4 q=texture2D(image,uv);
+  vec4 q=texture2D(image,uv*used);
   float c=floor(q.a*255.+.5);
   vec2 g=(uv-.5)*cm;
   if(c==0.){
@@ -503,7 +503,8 @@ function camera(id,ratio,turn,tilt,compare){
   const eye=add(mul(flat,cos(t)),Z,sin(t)),vertical=add(mul(Z,cos(t)),flat,-sin(t));
   let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity,back=Infinity;
   const points=compare?bounds(id).concat(bounds(compare)):bounds(id);
-  for(const [p,r] of points){
+  for(let i=0;i<points.length;i++){
+    const p=points[i][0],r=points[i][1];
     const x=dot(right,p),y=dot(vertical,p);
     x0=min(x0,x-r);x1=max(x1,x+r);y0=min(y0,y-r);y1=max(y1,y+r);
     back=min(back,dot(flat,p)-r);
@@ -512,7 +513,7 @@ function camera(id,ratio,turn,tilt,compare){
   const ch=max(y1-y0+8,(x1-x0+8)/ratio),cw=ch*ratio;
   const project=p=>[dot(right,p)-cx,dot(vertical,p)-cy];
   const horizon=-cy+2*cos(t)-sin(t)*(back-18)+smooth(43,78,tilt)*ch;
-  return {right,eye,vertical,project,cw,ch,horizon,extent:[x1-x0,y1-y0]};
+  return {right,eye,vertical,project,cw,ch,cx,cy,horizon,extent:[x1-x0,y1-y0]};
 }
 
 // Centre the crop on the union of the rep. Allow for toe shadows and
@@ -524,7 +525,7 @@ function crop(id,w,h,turn,tilt){
   let [ex,ey]=cam.extent;
   ex+=4;ey+=8;
   for(const q of shadowBounds.get(id)){
-    const [x,y]=cam.project(q);
+    const x=dot(cam.right,q)-cam.cx,y=dot(cam.vertical,q)-cam.cy;
     ex=max(ex,2*abs(x)+24);ey=max(ey,2*abs(y)+21);
   }
   const wall=metadata(id).wall;
@@ -595,7 +596,7 @@ function create(canvas) {
     gl.disable(gl.DITHER);
     gl.enableVertexAttribArray(0);
     body=program(bodyVS,bodyFS,'model flex shrug scale paint pixel hot decal1 decal2 decal3 decal4 radii2 radii hem cloth knuckle eyeL eyeR');
-    edge=program(quadVS,edgeFS,'quick directions offset cm shadows horizon profile brush legGap legFront sideView seams wall wallUp hips rims');
+    edge=program(quadVS,edgeFS,'used quick directions offset cm shadows horizon profile brush legGap legFront sideView seams wall wallUp hips rims');
     gl.useProgram(edge.prog);
     gl.uniform2fv(edge.directions,[1,0,.707,.707,.924,.383,.383,.924,.5,0,.354,.354]);
     resolve=program(quadVS,resolveFS,'quarterPixel origin span radius');
@@ -615,7 +616,7 @@ function create(canvas) {
     tilt=max(0,min(90,tilt));
     last=[frame,turn,tilt,id,override,compare,region];
     if(lost||!canvas.width||!canvas.height)return;
-    const w=canvas.width,h=canvas.height;
+    const w=region?.pw||canvas.width,h=region?.ph||canvas.height;
     const cam=region?.cam||camera(id,w/h,turn,tilt,compare);
     const {right,eye,vertical}=cam;
     const p=pose(id,frame,override);
@@ -637,17 +638,27 @@ function create(canvas) {
     const single=(w+2*gutter)*(h+2*gutter)*factor**2<=2048**2;
     const side=Math.floor((single?limit:min(2048,limit))/factor)-2*gutter;
     // Balance tiles so even a narrow remainder costs no extra fill.
-    const tw=Math.ceil(w/Math.ceil(w/side)),th=Math.ceil(h/Math.ceil(h/side));
+    // Reserve one reusable tile per interactive view. A tall tile fits a
+    // tablet portrait of the coach in one pass, with at most 4M samples.
+    const fixed=region?.fixed;
+    const capH=fixed?min(limit,region.h*4+128,region.h<=1280?max(2048,region.h*2+96):2048):0;
+    const capW=fixed?min(limit,region.w*4+128,Math.floor(4194304/capH)):0;
+    const nx=fixed?Math.floor(capW/factor)-2*gutter:side;
+    const ny=fixed?Math.floor(capH/factor)-2*gutter:side;
+    const tw=Math.ceil(w/Math.ceil(w/nx)),th=Math.ceil(h/Math.ceil(h/ny));
     // Fractional AA densities still map the same physical tile to
     // the same integer output pixels. Round only the scratch buffers.
     const paddedW=tw+2*gutter,paddedH=th+2*gutter;
     const W=Math.ceil(paddedW*factor),H=Math.ceil(paddedH*factor);
-    if(width!==W||height!==H){
-      width=W;height=H;mask.resize();ink.resize();
+    if(width!==(capW||W)||height!==(capH||H)){
+      width=capW||W;height=capH||H;mask.resize();ink.resize();
     }
+    const u=W/width,v=H/height;
+    gl.enable(gl.SCISSOR_TEST);
     for(let y=0;y<h;y+=th)for(let x=0;x<w;x+=tw){
       tile(x,y,min(w-x,tw),min(h-y,th));
     }
+    gl.disable(gl.SCISSOR_TEST);
     return p.labels.map(({text,point})=>{
       const [x,y]=cam.project(point);
       return {text,x:.5+x/cam.cw,y:.5-y/cam.ch};
@@ -659,7 +670,7 @@ function create(canvas) {
       const project=v=>{const [a,b]=cam.project(v);return [a-shiftX,b-shiftY]};
       const [F,R,U]=p.body,head=p.head;
       gl.bindFramebuffer(gl.FRAMEBUFFER,mask.fb);
-      gl.viewport(0,0,W,H);
+      gl.viewport(0,0,W,H);gl.scissor(0,0,W,H);
       gl.clearColor(0,0,0,0);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST); gl.useProgram(body.prog);
@@ -748,6 +759,7 @@ function create(canvas) {
       gl.bindFramebuffer(gl.FRAMEBUFFER,ink.fb);
       gl.bindTexture(gl.TEXTURE_2D,mask.tex);gl.useProgram(edge.prog);
 
+      gl.uniform2f(edge.used,u,v);
       gl.uniform1f(edge.quick,region?.quick?1:0);
       gl.uniform2f(edge.offset,stroke/cw,stroke/ch);
       gl.uniform2f(edge.cm,cw,ch);
@@ -784,18 +796,18 @@ function create(canvas) {
       gl.uniform4fv(edge.shadows,shadows);
       gl.drawArrays(gl.TRIANGLES,0,3);
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-      gl.viewport(x,y,n,m);gl.useProgram(resolve.prog);
+      gl.viewport(x,y,n,m);gl.scissor(x,y,n,m);gl.useProgram(resolve.prog);
       // Four bilinear taps cover a 4x4, 3x3 or 2x2 grid exactly.
       // At 2x, allow a small footprint outside the pixel to soften
       // quantisation on shallow slopes and contrasting colour edges.
       const step=factor===3?2/3:factor===4?1:.295*factor;
-      gl.uniform2f(resolve.quarterPixel,step/W,step/H);
-      gl.uniform2f(resolve.origin,gutter/paddedW,gutter/paddedH);
-      gl.uniform2f(resolve.span,n/paddedW,m/paddedH);
+      gl.uniform2f(resolve.quarterPixel,step/width,step/height);
+      gl.uniform2f(resolve.origin,u*gutter/paddedW,v*gutter/paddedH);
+      gl.uniform2f(resolve.span,u*n/paddedW,v*m/paddedH);
       // At thumbnail size the subpixel samples already cover the
       // whole line. A second threshold would sharpen away that AA.
       const radius=min(6*dy,stroke);
-      gl.uniform4f(resolve.radius,radius/cw,radius/ch,max(.182,min(.48,1.09*dy/stroke)),smooth(2.3,3.4,stroke/dy));
+      gl.uniform4f(resolve.radius,u*radius/cw,v*radius/ch,max(.182,min(.48,1.09*dy/stroke)),smooth(2.3,3.4,stroke/dy));
       gl.bindTexture(gl.TEXTURE_2D,ink.tex);
       gl.drawArrays(gl.TRIANGLES,0,3);
     }

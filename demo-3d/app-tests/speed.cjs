@@ -74,9 +74,9 @@ async function run(version='after',mode='1',width){
        if(before===s.draws){if(q)ext.deleteQueryEXT(q);continue}
        if(i++>=0){
          frames.push(t-last);cpu.push(time);pixels.push(fill);
-         scales.push(s.host.gpu.cv.width/s.region.width);aa.push(s.region.samples);
+         scales.push((s.region.pw||s.host.gpu.cv.width)/s.region.width);aa.push(s.region.samples);
          const {cam,width,height,w,h,samples:factor}=s.region,cv=s.host.gpu.cv;
-         samples.push([s.frame,cam.eye,factor**2*cv.width*cv.height*w*h/(width*height*cam.cw*cam.ch),quads]);
+         samples.push([s.frame,cam.eye,factor**2*(s.region.pw||cv.width)*(s.region.ph||cv.height)*w*h/(width*height*cam.cw*cam.ch),quads]);
          miss+=Math.max(0,Math.round((t-last)/refresh)-1);
          if(q)queries.push(q)
        }else if(q)ext.deleteQueryEXT(q);
