@@ -1,0 +1,29 @@
+# Goblet squat appearance study
+
+Open [index-demo.html](index-demo.html) locally in Chrome. Drag horizontally, use the arrow keys or select a view. Playback runs over 74 frames at 15 fps. The standalone page references only [coach.js](../coach.js).
+
+The renderer builds indexed surfaces once and updates their orthographic transforms during playback. Its coordinate system is in centimeters with X forward, Y to the person's right and Z up. The proof uses the procedural squat rig in JavaScript. It has no dependency on the previous Blender export or any network service.
+
+- `Coach3D.create(canvas)` owns one WebGL 1 context. Call `draw(frame, degrees)` with 0 for the right side, 90 for front and 270 for back. Call `dispose()` when retiring the renderer.
+- The first pass writes unlit RGB and a part number in the alpha channel of an RGBA8 texture with a depth buffer. The next pass compares nearby visible IDs. Joining segments share an ID, so elbows and knees remain continuous. The final pass downsamples the image. Each frame uses the same buffers unless the canvas changes size.
+- The eye dots, muscle marks and rounded clothing boundaries are graphic details projected from the moving body. Their masks only colour fragments on the corresponding surfaces. The muscle ovals shorten as the limb turns away. The far-side palette changes continuously as the camera crosses front or back.
+
+## Reproduce
+
+Run from the repo root on the Windows workstation.
+
+```powershell
+node demo-3d/look/check.cjs
+node demo-3d/look/proof.mjs --sweep
+```
+
+The first command samples every quarter frame and checks the plate support planes and contact spans, grip, arm clearance against sampled shirt vertices, limb lengths, stance, sole height and knee tracking. It samples surface points and does not test every triangle for collision. The second runs Chrome through the local playwright-core installation. It reads the two original images from the sibling tools folder and generates [the comparison](goblet-compare.png) and [the turn sheet](goblet-turns.png). The first two rows of the turn sheet show standing, the next two show the bottom and the last two show mid-descent. The optional sweep compares consecutive views at one-degree intervals and tests loop closure.
+
+## Visual review
+
+1. The first Chrome pass had an exposed strip of scalp, a flat back hairline, eyes close to the silhouette, straight sleeve and shorts edges, and a fist partly obscured by the forearm. There were white seams in the seat and thin orange streaks at rear angles. The shoes covered the ankle. The profile showed more of the upper back and the elbows sat farther back in the squat.
+2. Reshaped the skull covering and temples, rounded the projected hems and fist boundary, and revised the elbow and wrist placement. The hair opening disappeared. The front view still had wide-set eyes. From the back, small fragments of the quad markings remained visible and the hip outlines cut into the shorts.
+3. Adjusted the eye projection, limited muscle marks by viewing direction, blended the outline rules around the waist and restored the ankle shape over each shoe. The exposed far-side leg in the flat illustration is mostly hidden at exact profile in the symmetric 3D stance. I kept the stance symmetric.
+4. Refined the waist, shoe edges, plate contact area, supersampling and floor alignment. At the bottom the weight tilts with the sternum, while the drawing keeps it vertical. The elbows project farther back and the forearms look flatter. The hands are spheres representing a cupped grip. At intermediate angles the near arm can hide part of the far hand and weight.
+5. The far eye was too close to the outline at 45 degrees and the small curves looked rougher than the reference. Adjusted the eye projection and added four bilinear samples per output pixel for smoother edges at fractional display scales. The face, shoe silhouette and visibility of the muscle ovals vary with the view.
+

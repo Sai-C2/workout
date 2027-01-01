@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Goblet squat ? 3D study</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#16263f;background:#fff;font:16px system-ui,sans-serif}
+main{max-width:700px;margin:auto;padding:1rem}
+h1{font-size:1.4rem;margin:0 0 .7rem}
+canvas{width:100%;height:min(68vh,720px);display:block;touch-action:pan-y;cursor:grab;background:#eef2f5;border-radius:14px}
+canvas:active{cursor:grabbing}
+nav{display:flex;gap:.4rem;margin-top:1rem}
+button{font:inherit;font-weight:600;border-radius:10px;border:0;color:#16263f;background:#eef2f5;padding:.75rem 0;flex:1}
+#toggle{background:#16263f;color:white}
+p{color:#53647b;text-align:center}
+</style>
+<main>
+<h1>Goblet squat</h1>
+<canvas aria-label="Animated squat. Drag to rotate, or use the arrow keys." tabindex="0"></canvas>
+<nav><button id="toggle">Pause</button><button data-angle="90">Front</button><button data-angle="0">Side</button><button data-angle="-90">Back</button></nav>
+<p>Drag sideways to turn</p>
+</main>
+<script src="../coach.js"></script>
+<script>
+const canvas=document.querySelector('canvas'),coach=Coach3D.create(canvas);
+let turn=0,frame=0,last=0,playing=!location.search.includes('proof'),drag;
+function resize(){
+  const ratio=Math.min(devicePixelRatio,3);
+  canvas.width=Math.round(canvas.clientWidth*ratio);
+  canvas.height=Math.round(canvas.clientHeight*ratio);
+  coach.draw(frame,turn);
+}
+new ResizeObserver(resize).observe(canvas);
+function animate(now){
+  if(playing){
+    frame=(frame+Math.min(100,now-last)*.015)%74;
+    coach.draw(frame,turn);
+  }
+  last=now; requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
+canvas.onpointerdown=e=>{
+  canvas.setPointerCapture(e.pointerId);drag=[e.clientX,turn,e.pointerId];
+};
+canvas.onpointermove=e=>{
+  if(!drag||drag[2]!==e.pointerId)return;
+  turn=drag[1]+(e.clientX-drag[0])*360/canvas.clientWidth;
+  coach.draw(frame,turn);
+};
+canvas.onlostpointercapture=()=>drag=null;
+canvas.onkeydown=e=>{
+  if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
+  turn+=e.key==='ArrowRight'?15:-15;coach.draw(frame,turn);
+};
+document.querySelectorAll('[data-angle]').forEach(b=>b.onclick=()=>{
+  turn=Number(b.dataset.angle);coach.draw(frame,turn);
+});
+document.getElementById('toggle').onclick=e=>{
+  playing=!playing;e.target.textContent=playing?'Pause':'Play';
+};
+</script></html>
