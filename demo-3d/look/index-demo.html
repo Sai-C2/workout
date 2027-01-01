@@ -1,58 +1,90 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Goblet squat ? 3D study</title>
+<title>Coach in 3D</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;color:#16263f;background:#fff;font:16px system-ui,sans-serif}
 main{max-width:700px;margin:auto;padding:1rem}
 h1{font-size:1.4rem;margin:0 0 .7rem}
-canvas{width:100%;height:min(68vh,720px);display:block;touch-action:pan-y;cursor:grab;background:#eef2f5;border-radius:14px}
+canvas{width:100%;height:min(68vh,720px);display:block;touch-action:none;user-select:none;cursor:grab;background:#eef2f5;border-radius:14px}
 canvas:active{cursor:grabbing}
 nav{display:flex;gap:.4rem;margin-top:1rem}
 button{font:inherit;font-weight:600;border-radius:10px;border:0;color:#16263f;background:#eef2f5;padding:.75rem 0;flex:1}
 #toggle{background:#16263f;color:white}
 p{color:#53647b;text-align:center}
+select{font:inherit;color:inherit;border:0;background:white}
+figure{position:relative;margin:0}
+#pin{position:absolute;width:14px;height:14px;border:3px solid white;border-radius:50%;background:#16263f;transform:translate(-50%,-50%);pointer-events:none}
+#cue{width:100%;font-size:.95rem}
 </style>
 <main>
-<h1>Goblet squat</h1>
-<canvas aria-label="Animated squat. Drag to rotate, or use the arrow keys." tabindex="0"></canvas>
-<nav><button id="toggle">Pause</button><button data-angle="90">Front</button><button data-angle="0">Side</button><button data-angle="-90">Back</button></nav>
-<p>Drag sideways to turn</p>
+<h1><select aria-label="Exercise" id="move"></select></h1>
+<figure>
+<canvas aria-label="Animated exercise. Drag to turn and tilt, or use the arrow keys." tabindex="0"></canvas><span id="pin" hidden></span></figure>
+<nav><button id="toggle">Pause</button><button data-angle="90">Front</button><button data-angle="0">Side</button><button data-angle="-90">Back</button><button data-angle="0" data-tilt="90">Top</button></nav>
+<p id="caption"></p><button id="cue">Form tips</button>
+<p>Drag to turn and tilt</p>
 </main>
+<script src="../clips.js"></script>
+<script src="../rig.js"></script>
+<script src="../moves.js"></script>
 <script src="../coach.js"></script>
 <script>
 const canvas=document.querySelector('canvas'),coach=Coach3D.create(canvas);
-let turn=0,frame=0,last=0,playing=!location.search.includes('proof'),drag;
+const {views,metadata,clips}=CoachMoves,move=document.querySelector('#move');
+for(const id in views)move.add(new Option(metadata(id).title||id,id));
+const cue=document.querySelector('#cue'),pin=document.querySelector('#pin');
+let tip=-1,turn=27,tilt=9,frame=0,last=0,playing=!location.search.includes('proof'),drag;
+function draw(){
+  const labels=coach.draw(frame,turn,tilt,move.value);
+  const [,title,breath]=CoachMoves.timeline(move.value,frame).caption||[];
+  const caption=document.querySelector('#caption');
+  const line=[title,breath&&'Breathe '+breath].filter(Boolean).join('  /  ');
+  if(caption.textContent!==line)caption.textContent=line;
+  const label=labels?.[tip];
+  pin.hidden=!label;
+  if(label){
+    pin.style.left=100*label.x+'%';pin.style.top=100*label.y+'%';
+  }
+  const text=label?.text||'Form tips';
+  if(cue.textContent!==text)cue.textContent=text;
+}
+cue.onclick=()=>{tip=tip+1===(metadata(move.value).tips?.t?.length||0)?-1:tip+1;draw()};
+move.onchange=()=>{[turn,tilt]=views[move.value];frame=0;tip=-1;draw()};
 function resize(){
   const ratio=Math.min(devicePixelRatio,3);
   canvas.width=Math.round(canvas.clientWidth*ratio);
   canvas.height=Math.round(canvas.clientHeight*ratio);
-  coach.draw(frame,turn);
+  draw();
 }
 new ResizeObserver(resize).observe(canvas);
 function animate(now){
   if(playing){
-    frame=(frame+Math.min(100,now-last)*.015)%74;
-    coach.draw(frame,turn);
+    frame=(frame+Math.min(100,now-last)*.015)%metadata(move.value).n;
+    draw();
   }
   last=now; requestAnimationFrame(animate);
 }
 requestAnimationFrame(animate);
 canvas.onpointerdown=e=>{
-  canvas.setPointerCapture(e.pointerId);drag=[e.clientX,turn,e.pointerId];
+  canvas.setPointerCapture(e.pointerId);drag=[e.clientX,turn,e.pointerId,e.clientY,tilt];
 };
 canvas.onpointermove=e=>{
   if(!drag||drag[2]!==e.pointerId)return;
   turn=drag[1]+(e.clientX-drag[0])*360/canvas.clientWidth;
-  coach.draw(frame,turn);
+  tilt=Math.max(0,Math.min(90,drag[4]+(drag[3]-e.clientY)*180/canvas.clientHeight));
+  draw();
 };
 canvas.onlostpointercapture=()=>drag=null;
 canvas.onkeydown=e=>{
-  if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
-  turn+=e.key==='ArrowRight'?15:-15;coach.draw(frame,turn);
+  if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
+  e.preventDefault();
+  if(e.key==='ArrowUp'||e.key==='ArrowDown')tilt=Math.max(0,Math.min(90,tilt+(e.key==='ArrowUp'?10:-10)));
+  else turn+=e.key==='ArrowRight'?15:-15;
+  draw();
 };
 document.querySelectorAll('[data-angle]').forEach(b=>b.onclick=()=>{
-  turn=Number(b.dataset.angle);coach.draw(frame,turn);
+  turn=Number(b.dataset.angle);tilt=Number(b.dataset.tilt||0);draw();
 });
 document.getElementById('toggle').onclick=e=>{
   playing=!playing;e.target.textContent=playing?'Pause':'Play';

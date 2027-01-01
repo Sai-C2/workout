@@ -1,56 +1,11 @@
-/* Flat-colour WebGL 1 exercise renderer. Units are cm. Forward X, right Y, up Z. */
-(function (global) {
+/* Flat-colour WebGL 1 exercise renderer. See rig.js and moves.js for inputs. */
+(function(global){
 'use strict';
-const {sin,cos,sqrt,PI,hypot,min,max}=Math, rad=PI/180;
-const X=[1,0,0], Y=[0,1,0], Z=[0,0,1], zero=[0,0,0];
-const add=(a,b,k=1)=>a.map((x,i)=>x+b[i]*k);
-const mul=(a,k)=>a.map(x=>x*k);
-const dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0);
-const cross=([a,b,c],[d,e,f])=>[b*f-c*e,c*d-a*f,a*e-b*d];
-const unit=a=>mul(a,1/(hypot(...a)||1));
-const mix=(a,b,t)=>add(mul(a,1-t),b,t);
-function smooth(a,b,x) {
-  const t=min(1,max(0,(x-a)/(b-a)));
-  return t*t*(3-2*t);
-}
-const up=a=>[sin(a*rad),0,cos(a*rad)];
-const forward=a=>[cos(a*rad),0,-sin(a*rad)];
-const at=(o,a,x,y,z)=>add(add(add(o,forward(a),x),Y,y),up(a),z);
-const fixed=(o,a=0)=>[forward(a),Y,up(a),o];
-function axis(o,d,ref=X) {
-  const z=unit(d),y=unit(cross(z,ref));
-  return [cross(y,z),y,z,o];
-}
-function ik(a,b,u,v,pole) {
-  const d=add(b,a,-1),l=hypot(...d),n=unit(d);
-  const x=(u*u-v*v+l*l)/(2*l);
-  if (x*x>u*u) throw Error('Unreachable joint');
-  return add(add(a,n,x),unit(add(pole,n,-dot(pole,n))),sqrt(u*u-x*x));
-}
-
-// Two identical round bells. The large rims are tangent to the chest.
-// Solve the grip against the lower rounded edge of the upper plate.
-const chest=11.6, plate=8.6, bar=chest+plate, barZ=-14;
-const fist=4.3, fillet=1.1, gripX=15.4, gripZ=-9.15;
-const gripRadius=plate-fillet+sqrt((fist+fillet)**2-(barZ+6.6+fillet-gripZ)**2);
-const gripY=sqrt(gripRadius**2-(bar-gripX)**2);
-function goblet(frame) {
-  const t=smooth(13,46,frame)*smooth(69,52,frame);
-  const lean=23.5*t, gaze=12*t, hip=[-28*t,0,87.8-42.5*t];
-  const shoulder=at(hip,lean,0,0,48), weight=at(shoulder,lean,bar,0,barZ);
-  const sides=[1,-1].map(s=>{
-    const ankle=[0,s*16,7], h=add(hip,Y,s*8.5);
-    const toe=[cos(15*rad),s*sin(15*rad),0], lateral=cross(Z,toe);
-    const offset=dot(add(h,ankle,-1),lateral);
-    const knee=ik(add(h,lateral,-offset),ankle,sqrt(42**2-offset**2),40,toe);
-    const sh=add(shoulder,Y,s*17), hand=at(shoulder,lean,gripX,s*gripY,gripZ);
-    const wrist=add(hand,at(zero,lean,-1.45,s*3,-.85));
-    const elbow=ik(sh,hand,29,32,at(zero,lean,-.32+.50*t,s*.3,-1));
-    return {s,ankle,h,toe,lateral,knee,sh,hand,wrist,elbow};
-  });
-  return {hip,lean,gaze,shoulder,weight,sides};
-}
-
+if(typeof module!=='undefined')require('./moves.js');
+const {sin,cos,sqrt,PI,hypot,min,max,abs}=Math;
+const {X,Y,Z,zero,add,sub,len,dot,cross,mul,unit,mix,smooth,axis,fixed,local,vec,fault,
+  chest,plate,fist,fillet,rad}=global.CoachRig;
+const {pose,views,metadata,goblet}=global.CoachMoves;
 const colors={
   skin:['D9B79A','B8937A'], neck:['B8937A'], hair:['2A2320'],
   shirt:['2B4162','1D2E48'], shorts:['16263F','0F1B2E'],
@@ -81,10 +36,19 @@ function geometry() {
     meshes[key]=[2*offset,indices.length-offset];
   }
   const range=(n,fn)=>Array.from({length:n+1},(_,i)=>fn(i/n));
+  // Flatten just the inward face of soft tissue and fabric. Local -Y
+  // faces the opposite leg and local -X faces the rib cage.
+  const medial=(rings,leg)=>rings.map(([z,r])=>a=>{
+    let x=r*cos(a),y=r*sin(a);
+    if(leg)y+=max(0,-y)*.15*smooth(41,20,z);
+    else x+=max(0,-x)*.34*smooth(0,10,z)*smooth(26,14,z);
+    return [x,y,z];
+  });
   function cap(name,length,r1,r2=r1) {
     const k=Math.asin((r1-r2)/length);
     const half=(z,r,a,b)=>range(12,t=>[z+r*sin(a+t*(b-a)),r*cos(a+t*(b-a))]);
-    loft(name,[...half(0,r1,-PI/2,k),...half(length,r2,k,PI/2)]);
+    const rings=[...half(0,r1,-PI/2,k),...half(length,r2,k,PI/2)];
+    loft(name,name==='shorts'||name==='thigh'?medial(rings,true):rings);
   }
   function oval(name,x,y,z,n=36) {
     loft(name,range(20,t=>[-z*cos(t*PI),x*sin(t*PI),y*sin(t*PI)]),n);
@@ -100,19 +64,31 @@ function geometry() {
   cap('shorts',42*.56,10,8.4);
   cap('shin',40,6,3.6);
   oval('calf',4.7,5,11);
-  cap('upper',29,6.2,4.5);
-  cap('sleeve',29*.42,6.7,5.7);
+  // Short, shallow shoulder seam inside the yoke, tapered into the arm.
+  loft('upper',medial([[-2,2],[0,4.8],[4,5.13],[13,5],[29,4.5],
+    ...range(10,t=>[29+4.5*sin(t*PI/2),4.5*cos(t*PI/2)])],false));
+  loft('sleeve',medial([[-2.7,1.35],[-2.25,2.8],[-1,4.4],[1,5.16],[4,5.6],[11,5.4],
+    ...range(10,t=>[11+5.4*sin(t*PI/2),5.4*cos(t*PI/2)])],false));
   cap('lower',29,4.6,3.1);
+  // A closed fist covers the wrist. Stop at the wrist plane inside it.
+  const slope=Math.asin(1.5/29);
+  loft('gripping',[...range(12,t=>{
+    const a=-PI/2+t*(PI/2+slope);
+    return [4.6*sin(a),4.6*cos(a)];
+  }),[29,3.1]]);
   oval('fist',fist,fist,fist);
   oval('mitten',3.9,2.2,7);
-  loft('shirt',[[6,9.7,13],[16.8,9.2,11.5],[18.5,9.3,11.8],
+  const shirt=[[6,9.7,13],[16.8,9.2,11.5],[18.5,9.3,11.8],
     [22,10.4,12.6],[24,11.2,13],[25,11.6,13],[27,11.6,13.3],[28.6,chest,13.65],
-    [36.5,chest,15.95],[40,11.6,17.9],[42.8,11.6,18.5],[43.5,11.1,18.7],[45.5,8.6,18.5],
+    [36.5,chest,13.35],[40,11.6,14.8],[42.8,11.6,15.65],[43.5,11.1,16.25],[45.5,8.6,17.8],
     [48,6.8,17.6],[50,5.8,15.1],[51.5,5.35,12.2],[52.5,5,8],[52.8,4.8,6]].map(([z,x,y])=>{
       const back=z===6?10.02:9.2+2.4*smooth(17,36.5,z)-6.7*smooth(36.5,53,z)+.8*smooth(17,0,z);
       return [z,(x+back)/2,y,(x-back)/2];
-    }),64);
-  loft('waist',[[-8.5,3,7],[-7.5,5,8],[-5,7.8,9],[0,9.8,11],[3,10,12],[6,9.86,13,-.16]],64);
+    });
+  loft('shirt',shirt,64);
+  // Compress the fabric against the floor in supine poses.
+  loft('resting',shirt.map(([z,x,y,c])=>a=>[max(-10,c+x*cos(a)),y*sin(a),z]),64);
+  loft('waist',[[-9.5,3,5],[-9.15,4,6.8],[-8.5,5,7.6],[-7.5,6,8.4],[-5,7.8,9],[0,9.8,11],[3,10,12],[6,9.86,13,-.14]],64);
   loft('neck',[[0,5,5,1],[15,4,4.5,1]]);
   loft('skull',[[-11,1.1,2,4.4],[-10.75,3.6,3.1,4],[-10,5.6,4.5,3.1],
     [-9,6.9,5.8,2.3],[-7,8.15,7.15,1.35],[-4.5,9,8.1,.65],[-1,9.35,8.94,.3],
@@ -154,7 +130,7 @@ varying vec2 screen;
 void main(){
   vec3 q=(model*vec4(p,1.)).xyz;
   screen=q.xy;
-  gl_Position=vec4(q.xy*scale,q.z*(-.007),1.);
+  gl_Position=vec4(q.xy*scale,q.z*(-.004),1.);
 }`;
 const bodyFS=`
 precision highp float;
@@ -193,13 +169,22 @@ varying vec2 uv;
 uniform sampler2D image;
 uniform vec2 offset;
 uniform vec2 cm;
-uniform vec2 feet;
+uniform vec4 shadows[6];
+uniform float horizon;
 uniform float profile;
+uniform vec4 seams;
+float shoulder(float part){
+  vec2 pt=part==5.?seams.xy:seams.zw;
+  float r=length((uv-.5)*cm-pt);
+  return max(smoothstep(.15,.82,profile),smoothstep(5.,12.,r));
+}
 const vec3 bg=vec3(238.,242.,245.)/255.;
 float id(vec2 d){return floor(texture2D(image,uv+d*offset).a*255.+.5);}
 float edge(float c,vec2 d){
   float b=id(d);
   if(c==b) return 0.;
+  if(c==1.&&(b==5.||b==6.))return shoulder(b);
+  if(b==1.&&(c==5.||c==6.))return shoulder(c);
   if(c>=11.&&b>=11.&&b<14.&&c<14. && id(d*.62)==c)return 0.;
   if((c==3.||c==4.)&&(b==3.||b==4.))return smoothstep(.45,.85,profile);
   if((c==1.&&(b==3.||b==4.))||(b==1.&&(c==3.||c==4.))){
@@ -219,13 +204,14 @@ void main(){
   vec4 q=texture2D(image,uv);
   float c=floor(q.a*255.+.5);
   vec2 g=(uv-.5)*cm;
-  g.y+=cm.y*.356;
   if(c==0.){
     vec3 col=bg;
-    if(g.y<.25) col=vec3(169.,183.,195.)/255.;
-    if(g.y<-.25) col=vec3(213.,221.,228.)/255.;
-    vec2 d=vec2(min(abs(g.x-feet.x),abs(g.x-feet.y))/12.4,(g.y+2.92)/2.);
-    if(dot(d,d)<1.)col=vec3(187.,197.,206.)/255.;
+    if(g.y<horizon+.25) col=vec3(169.,183.,195.)/255.;
+    if(g.y<horizon-.25) col=vec3(213.,221.,228.)/255.;
+    for(int i=0;i<6;i++){
+      vec2 d=(g-shadows[i].xy)/shadows[i].zw;
+      if(dot(d,d)<1.)col=vec3(187.,197.,206.)/255.;
+    }
     gl_FragColor=vec4(col,1.);return;
   }
   float e=max(max(edge(c,vec2(1,0)),edge(c,vec2(-1,0))),
@@ -248,6 +234,72 @@ void main(){
   gl_FragColor=.25*(texture2D(image,uv-a)+texture2D(image,uv+a)+
                      texture2D(image,uv-b)+texture2D(image,uv+b));
 }`;
+
+// The mesh verifier consumes precisely the transforms sent to WebGL.
+function pieces(p,emit){
+  const {body,head,sides}=p;
+  emit(p.supine?'resting':'shirt',body,'shirt',1);
+  emit('waist',body,'shorts',14);
+  emit('neck',[...head.slice(0,3),p.shoulder],'neck',2);
+  for(const key of ['skull','hair','nose'])emit(key,head,key==='hair'?'hair':'skin',2);
+  for(const s of [-1,1])emit('ear',[...head.slice(0,3),local(head,-1.72,s*9.65,-.98)],'skin',2);
+  for(const db of p.weights){
+    emit('shaft',axis(db.c,db.dir),'steel',13,db);
+    for(const sign of [-1,1]){
+      const m=axis(db.c,mul(db.dir,sign));
+      emit('plate',m,'iron',11,db);emit('rim',m,'rim',12,db);
+    }
+  }
+  for(const b of sides){
+    const {s,h,ankle,knee,elbow,hand,wrist,sh,toe,lateral,footUp,palm}=b;
+    const i=s===1?0:1;
+    const thigh=axis(h,sub(knee,h),cross(mul(body[1],s),sub(knee,h))),shin=axis(knee,sub(ankle,knee),toe);
+    emit('thigh',thigh,'skin',3+i,b);
+    emit('shorts',thigh,'shorts',3+i,b);
+    emit('shin',shin,'skin',3+i,b);
+    emit('calf',axis(add(mix(knee,ankle,.3),shin[0],-1.9),shin[2],toe),'skin',3+i,b);
+    const foot=[toe,lateral,footUp,ankle];
+    emit('shoe',foot,'shoe',9+i,b);emit('sole',foot,'sole',9+i,b);
+    const arm=axis(sh,sub(elbow,sh),mul(body[1],s));
+    emit('upper',arm,'skin',5+i,b);emit('sleeve',arm,'shirt',5+i,b);
+    emit(palm?'lower':'gripping',axis(elbow,sub(wrist,elbow),Z),'skin',5+i,b);
+    emit(palm?'mitten':'fist',palm||fixed(hand),'skin',7+i,b);
+  }
+}
+
+// Frame the union of the poses. No camera pumping during a rep.
+const clouds=new Map();
+function bounds(id){
+  if(clouds.has(id))return clouds.get(id);
+  const cloud=[];
+  const marks=[0,...metadata(id).phases];
+  for(let i=0;i<marks.length;i++){
+    for(const f of [marks[i],(marks[i]+marks[i-1])/2].slice(0,i?2:1)){
+      const p=pose(id,f);
+      cloud.push([p.head[3],14],[p.hip,13]);
+      for(const b of p.sides)cloud.push([b.sh,7],[b.knee,7],[b.ankle,9],
+        [add(b.ankle,b.toe,12),10],[b.h,11],[b.elbow,5],[b.hand,b.palm?8:5]);
+      for(const d of p.weights)cloud.push([d.c,16]);
+    }
+  }
+  clouds.set(id,cloud);
+  return cloud;
+}
+function camera(id,ratio,turn,tilt){
+  const a=turn*rad,t=tilt*rad,right=[cos(a),-sin(a),0],flat=[sin(a),cos(a),0];
+  const eye=add(mul(flat,cos(t)),Z,sin(t)),vertical=add(mul(Z,cos(t)),flat,-sin(t));
+  let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity,back=Infinity;
+  for(const [p,r] of bounds(id)){
+    const x=dot(right,p),y=dot(vertical,p);
+    x0=min(x0,x-r);x1=max(x1,x+r);y0=min(y0,y-r);y1=max(y1,y+r);
+    back=min(back,dot(flat,p)-r);
+  }
+  const cx=(x0+x1)/2,cy=(y0+y1)/2;
+  const ch=max(y1-y0+14,(x1-x0+14)/ratio),cw=ch*ratio;
+  const project=p=>[dot(right,p)-cx,dot(vertical,p)-cy];
+  const horizon=-cy+2*cos(t)-sin(t)*(back-18)+smooth(43,78,tilt)*ch;
+  return {right,eye,vertical,project,cw,ch,horizon};
+}
 
 function create(canvas) {
   const gl=canvas.getContext('webgl',{alpha:false,antialias:false,depth:false,stencil:false});
@@ -311,15 +363,22 @@ function create(canvas) {
     gl.disable(gl.DITHER);
     gl.enableVertexAttribArray(0);
     body=program(bodyVS,bodyFS,'model scale paint hot decal1 decal2 radii hem cloth knuckle eyeL eyeR');
-    edge=program(quadVS,edgeFS,'offset cm feet profile');
+    edge=program(quadVS,edgeFS,'offset cm shadows horizon profile seams');
     resolve=program(quadVS,resolveFS,'quarterPixel');
     vertex=buffer(geo.xyz);
     index=buffer(geo.indices,gl.ELEMENT_ARRAY_BUFFER);
     triangle=buffer(new Float32Array([-1,-1,3,-1,-1,3]));
     mask=target(true);ink=target(false);
   }
-  function draw(frame=0,turn=0){
-    last=[frame,turn];
+  function draw(frame=0,turn,tilt,id='goblet',override){
+    if(!views[id]){fault('Unknown move '+id);id='goblet';}
+    if(tilt===undefined)tilt=turn===undefined?views[id][1]:0;
+    if(turn===undefined)turn=views[id][0];
+    if(![frame,turn,tilt].every(Number.isFinite)){
+      fault('Invalid camera or frame');frame=turn=tilt=0;
+    }
+    tilt=max(0,min(90,tilt));
+    last=[frame,turn,tilt,id,override];
     if(lost||!canvas.width||!canvas.height)return;
     const w=canvas.width,h=canvas.height;
     // Limit the two supersampled buffers on Retina devices.
@@ -328,11 +387,9 @@ function create(canvas) {
     if(width!==W||height!==H){
       width=W;height=H;mask.resize();ink.resize();
     }
-    const ch=max(222.55,100*h/w),cw=ch*w/h;
-    const a=turn*rad, right=[cos(a),-sin(a),0], eye=[sin(a),cos(a),0];
-    const center=ch*.356;
-    const project=p=>[dot(right,p),p[2]-center];
-    const {hip,lean,gaze,shoulder,weight,sides}=goblet(frame);
+    const p=pose(id,frame,override);
+    const {right,eye,vertical,project,cw,ch,horizon}=camera(id,w/h,turn,tilt);
+    const [F,R,U]=p.body,head=p.head;
     gl.bindFramebuffer(gl.FRAMEBUFFER,mask.fb);
     gl.viewport(0,0,W,H);
     gl.clearColor(0,0,0,0);
@@ -342,89 +399,59 @@ function create(canvas) {
     gl.bindBuffer(gl.ARRAY_BUFFER,vertex);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index);
     gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
-    let far=0,quad,glute,thighEnd,sleeveEnd,ankleEnd,palm;
-    const shade=k=>colors[k].length===1?colors[k][0]:mix(colors[k][0],colors[k][1],far);
     const empty=[500,500,1,0,1,1];
-    function paint(mesh,transform,key,part,patch=false) {
+    const xy=v=>[dot(v,right),dot(v,vertical)];
+    function paint(mesh,transform,key,part,b) {
+      const side=b?.s||0;
+      const far=smooth(.12,.87,-side*dot(eye,R));
+      const shade=k=>colors[k].length===1?colors[k][0]:mix(colors[k][0],colors[k][1],far);
       const m=[];
-      for(const p of transform) m.push(dot(p,right),p[2],dot(p,eye),0);
-      m[13]-=center;m[15]=1;
+      for(const v of transform)m.push(...xy(v),dot(v,eye),0);
+      [m[12],m[13]]=project(transform[3]);m[15]=1;
       gl.uniformMatrix4fv(body.model,false,m);
       gl.uniform4f(body.paint,...shade(key),part/255);
-      const q=patch?quad:empty,g=patch?glute:empty;
+      // Screen-space ovals stay round when a limb points at the lens.
+      const spots=[];
+      for(const mark of p.marks){
+        if(!mark.parts.includes(mesh)||mark.s&&mark.s!==side)continue;
+        const facing=dot(mark.normal,eye);
+        const k=smooth(-.36,-.025,facing);
+        if(k<.025)continue;
+        const v=xy(mark.dir),l=len(v);
+        const r=k*mark.width;
+        spots.push([...project(mark.c),...(l<.001?[1,0]:unit(v)),hypot(r,k*l*mark.length),r]);
+      }
+      const [q=empty,g=empty]=spots;
       gl.uniform4fv(body.decal1,q.slice(0,4));gl.uniform4fv(body.decal2,g.slice(0,4));
       gl.uniform4f(body.radii,q[4],q[5],g[4],g[5]);
-      const trim=mesh==='thigh'?thighEnd:mesh==='upper'?sleeveEnd:mesh==='shoe'?ankleEnd:null;
+      let trim;
+      const end=(a,c,t,color,r)=>{
+        const d=xy(unit(sub(c,a)));
+        return len(d)>.35?[...project(mix(a,c,t)),...unit(d),color,r]:null;
+      };
+      if(mesh==='thigh')trim=end(b.h,b.knee,.56,'shorts',8.4);
+      if(mesh==='upper')trim=end(b.sh,b.elbow,11/29,'shirt',5.4);
+      if(mesh==='shoe')trim=end(b.knee,b.ankle,1,'skin',-3.6);
       if(trim){
         gl.uniform4fv(body.hem,trim.slice(0,4));
         gl.uniform4f(body.cloth,...shade(trim[4]),trim[5]);
       }else gl.uniform4f(body.cloth,0,0,0,0);
-      if(mesh==='lower')gl.uniform4fv(body.knuckle,palm);
+      if(mesh==='gripping')gl.uniform4f(body.knuckle,...project(b.hand),fist,(side===1?7:8)/255);
       else gl.uniform4f(body.knuckle,0,0,0,0);
       for(const s of [-1,1]){
         const loc=s===1?body.eyeR:body.eyeL;
         if(mesh==='skull'){
-          const visible=smooth(.06,.39,dot(eye,[.91,s*.43,0]));
-          const p=at(head,gaze,6.3+1.25*smooth(0,.85,eye[0]),s*3.4,1);
-          gl.uniform3f(loc,...project(p),visible*.95);
+          const visible=smooth(.06,.39,dot(eye,add(mul(head[0],.91),head[1],s*.43)))
+            *smooth(.92,.63,abs(dot(eye,head[2])));
+          const pos=local(head,6.3+1.85*smooth(0,.85,dot(eye,head[0])),s*3.4,1);
+          gl.uniform3f(loc,...project(pos),visible*.95);
         }else gl.uniform3f(loc,0,0,0);
       }
       gl.uniform3fv(body.hot,shade('hot'));
       const [offset,count]=geo.meshes[mesh];
       gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,offset);
     }
-    paint('shirt',fixed(hip,lean),'shirt',1);
-    paint('waist',fixed(hip,lean),'shorts',14);
-    const head=at(shoulder,gaze,0,0,22.5);
-    const face=(x=0,y=0,z=0)=>fixed(at(head,gaze,x,y,z),gaze);
-    paint('neck',fixed(shoulder,gaze),'neck',2);
-    paint('skull',face(),'skin',2);
-    paint('hair',face(),'hair',2);
-    paint('nose',face(),'skin',2);
-    for(const s of [-1,1]){
-      paint('ear',face(-1.72,s*9.65,-.98),'skin',2);
-    }
-    paint('shaft',fixed(weight,lean),'steel',13);
-    for(const sign of [-1,1]){
-      const db=fixed(weight,lean+90-90*sign);
-      paint('plate',db,'iron',11);paint('rim',db,'rim',12);
-    }
-    for(const {s,h,ankle,knee,elbow,hand,wrist,sh,toe,lateral} of sides){
-      const i=s===1?0:1;
-      far=smooth(.12,.87,-s*eye[1]);
-      const thigh=axis(h,add(knee,h,-1),toe);
-      const shin=axis(knee,add(ankle,knee,-1),toe);
-      // Project the anatomical landmarks, then paint the ovals only on
-      // visible fragments of the associated part, across fabric boundaries.
-      const decal=(p,dir,len,r)=>[...project(p),...unit([dot(dir,right),dir[2]]),len,r];
-      const side=abs(eye[1]);
-      const end=(start,stop,t,color,r)=>[...project(mix(start,stop,t)),
-        ...unit(add(project(stop),project(start),-1)),color,r];
-      thighEnd=end(h,knee,.56,'shorts',8.4);
-      sleeveEnd=end(sh,elbow,.42,'shirt',5.7);
-      palm=[...project(hand),fist,(7+i)/255];
-
-      quad=decal(add(mix(h,knee,.56),thigh[0],3.1),thigh[2],
-        sqrt(25+215*max(0,1-dot(thigh[2],eye)**2)),(5-.8*side));
-      glute=decal(at(h,lean,-4.25,0,-1.95),up(lean-10),8.15,5.1);
-      const scaleSpot=(spot,t)=>{
-        spot[4]*=t;spot[5]*=t;return t<.03?empty:spot;
-      };
-      quad=scaleSpot(quad,smooth(-.49,-.06,eye[0]));
-      glute=scaleSpot(glute,smooth(.48,.04,eye[0]));
-      paint('thigh',thigh,'skin',3+i,true);
-      paint('shorts',thigh,'shorts',3+i,true);
-      paint('shin',shin,'skin',3+i);
-      paint('calf',axis(add(mix(knee,ankle,.3),shin[0],-1.9),shin[2],toe),'skin',3+i);
-      ankleEnd=end(knee,ankle,1,'skin',-3.6);
-      const foot=[toe,lateral,Z,ankle];
-      paint('shoe',foot,'shoe',9+i);paint('sole',foot,'sole',9+i);
-      const arm=axis(sh,add(elbow,sh,-1),Y);
-      paint('upper',arm,'skin',5+i);paint('sleeve',arm,'shirt',5+i);
-
-      paint('lower',axis(elbow,add(wrist,elbow,-1),Y),'skin',5+i);
-      paint('fist',fixed(hand),'skin',7+i);
-    }
+    pieces(p,paint);
     gl.disable(gl.DEPTH_TEST);
     gl.bindBuffer(gl.ARRAY_BUFFER,triangle);
     gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
@@ -433,14 +460,27 @@ function create(canvas) {
     const stroke=max(.5,ch/height*.8);
     gl.uniform2f(edge.offset,stroke/cw,stroke/ch);
     gl.uniform2f(edge.cm,cw,ch);
-    gl.uniform1f(edge.profile,abs(eye[1]));
-    gl.uniform2f(edge.feet,...sides.map(b=>dot(b.ankle,right)+1.2*dot(b.toe,right)));
+    gl.uniform1f(edge.profile,abs(dot(eye,R)));
+    gl.uniform1f(edge.horizon,horizon);
+    gl.uniform4fv(edge.seams,p.sides.flatMap(b=>project(b.sh)));
+    const shadows=[];
+    for(let i=0;i<6;i++){
+      const anchor=p.shadows[i];
+      if(!anchor){shadows.push(999,999,1,1);continue;}
+      const [x,y]=project(anchor);
+      shadows.push(x,y-2.6*cos(tilt*rad),11,2+5*sin(tilt*rad));
+    }
+    gl.uniform4fv(edge.shadows,shadows);
     gl.drawArrays(gl.TRIANGLES,0,3);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     gl.viewport(0,0,w,h);gl.useProgram(resolve.prog);
     gl.uniform2f(resolve.quarterPixel,.25/w,.25/h);
     gl.bindTexture(gl.TEXTURE_2D,ink.tex);
     gl.drawArrays(gl.TRIANGLES,0,3);
+    return p.labels.map(({text,point})=>{
+      const [x,y]=project(point);
+      return {text,x:.5+x/cw,y:.5-y/ch};
+    });
   }
   function onLost(e){e.preventDefault();lost=true;}
   function onRestore(){init();lost=false;if(last)draw(...last);}
@@ -453,9 +493,6 @@ function create(canvas) {
     objects.forEach(f=>f());objects=[];
   }};
 }
-const abs=Math.abs;
-global.Coach3D={create,goblet};
-// Node proof tooling reads the same mesh buffers and pose math as the GPU.
-if(typeof module!=='undefined')module.exports={geometry,goblet,at,add,dot,up,forward,axis,unit,mul,fist,plate,fillet};
-})(typeof window==='undefined'?globalThis:window);
-
+global.Coach3D={create,goblet,geometry,pieces,camera};
+if(typeof module!=='undefined')module.exports={...global.CoachRig,...global.Coach3D};
+})(globalThis);

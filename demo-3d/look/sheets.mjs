@@ -1,0 +1,93 @@
+// node demo-3d/look/sheets.mjs [id ...]   (Chrome + Playwright)
+import {deflateSync,crc32} from 'node:zlib';
+function uint(n){const b=Buffer.alloc(4);b.writeUInt32BE(n);return b;}
+function chunk(type,data){
+  const payload=Buffer.concat([Buffer.from(type),data]);
+  return Buffer.concat([uint(data.length),payload,uint(crc32(payload))]);
+}
+function png({width,height,pixels,palette}){
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),
+    chunk('IHDR',Buffer.concat([uint(width),uint(height),Buffer.from([8,3,0,0,0])])),
+    chunk('PLTE',Buffer.from(palette)),
+    chunk('IDAT',deflateSync(Buffer.from(pixels,'base64'),{level:9})),chunk('IEND',Buffer.alloc(0))]);
+}
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {join,resolve} from 'node:path';
+import {createRequire} from 'node:module';
+import {readFileSync,writeFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const root=fileURLToPath(new URL('.',import.meta.url)),scratch=resolve(root,'../../../workout-3d-tools');
+const {chromium}=createRequire(import.meta.url)(join(scratch,'node_modules/playwright-core'));
+const temp=join(scratch,'tmp');
+process.env.TEMP=process.env.TMP=temp;
+const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+try{
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  const errors=[];
+  page.on('pageerror',e=>{console.log(e);errors.push(e.message)});
+  page.on('console',e=>{if(e.type()!=='log')console.log(e.text())});
+  await page.goto(pathToFileURL(join(root,'index-demo.html')).href+'?proof');
+  const ids=process.argv.length>2?process.argv.slice(2):await page.evaluate(()=>Object.keys(views));
+  for(const id of ids){
+    const result=await page.evaluate(id=>{
+      const out=document.createElement('canvas'),ctx=out.getContext('2d');
+      const c=clips[id],flat=['pushup','floorpress','sideplank'].includes(id);
+      const width=900,cell=width/2;
+      const rows=[['Default',...views[id]],['Front',90,0],['Side',0,0],['Back',-90,0],['Top',0,90]];
+      const sizes=flat?[258,225,245,225,245]:[442,442,442,442,285];
+      const height=sizes.reduce((a,b)=>a+b+50,100);
+      out.width=width;out.height=height;
+      ctx.textBaseline='middle';ctx.textAlign='center';
+      ctx.fillStyle='#fff';ctx.fillRect(0,0,width,height);
+      ctx.fillStyle='#16263f';ctx.font='bold 40px Arial';ctx.fillText(c.title,width/2,28);
+      ctx.font='bold 30px Arial';
+      const keys=[0,c.phases[1]];
+      for(const [i,f] of keys.entries()){
+        const line=CoachMoves.timeline(id,f).caption;
+        ctx.fillText(line[1]+'  /  '+f,cell*(i+.5),77);
+      }
+      let y=100;
+      for(const [j,[name,a,t]] of rows.entries()){
+        ctx.fillStyle='#2b4162';ctx.fillRect(0,y,width,50);
+        ctx.fillStyle='white';ctx.font='bold 29px Arial';ctx.fillText(name,width/2,y+26);y+=50;
+        canvas.width=cell*2;canvas.height=sizes[j]*2;
+        for(const [i,f] of keys.entries()){
+          const labels=coach.draw(f,a,t,id);
+          if(!labels.every(l=>[l.x,l.y].every(x=>x>=0&&x<=1)))throw Error('Offscreen label');
+          ctx.drawImage(canvas,i*cell,y,cell,sizes[j]);
+        }
+        ctx.fillStyle='white';ctx.fillRect(cell-2,y,4,sizes[j]);y+=sizes[j];
+      }
+      // Indexed PNG. Preserve frequent flat colours, then add distant
+      // colours for the anti-aliased fringe of each paint transition.
+      const data=ctx.getImageData(0,0,width,height).data;
+      const hist=new Map(),lookup=new Map(),palette=[];
+      const key=i=>data[i]*65536+data[i+1]*256+data[i+2];
+      for(let i=0;i<data.length;i+=4)hist.set(key(i),(hist.get(key(i))||0)+1);
+      for(const [rgb] of [...hist].sort((a,b)=>b[1]-a[1])){
+        const r=rgb>>16,g=(rgb>>8)&255,b=rgb&255;
+        let best=Infinity,n;
+        for(let i=0;i<palette.length;i+=3){
+          const d=(r-palette[i])**2+(g-palette[i+1])**2+(b-palette[i+2])**2;
+          if(d<best){best=d;n=i/3;}
+        }
+        if(best>70&&palette.length<768){n=palette.length/3;palette.push(r,g,b);}
+        lookup.set(rgb,n);
+      }
+      const bytes=new Uint8Array((width+1)*height);
+      for(let i=0;i<width*height;i++)bytes[i+Math.floor(i/width)+1]=lookup.get(key(i*4));
+      let raw='';
+      for(let i=0;i<bytes.length;i+=16384)raw+=String.fromCharCode(...bytes.subarray(i,i+16384));
+      const small=document.createElement('canvas');small.width=520;small.height=height*520/width;
+      small.getContext('2d').drawImage(out,0,0,520,small.height);
+      return {width,height,pixels:btoa(raw),palette,small:small.toDataURL().split(',')[1],faults:CoachRig.faults};
+    },id);
+    assert.deepEqual(result.faults,[]);
+    const buffer=png(result);
+    writeFileSync(join(root,'../sheets',id+'.png'),buffer);
+    writeFileSync(join(scratch,id+'-review.png'),Buffer.from(result.small,'base64'));
+    console.log(id,buffer.length);
+  }
+  assert.deepEqual(errors,[]);
+}finally{await browser.close();}
+
