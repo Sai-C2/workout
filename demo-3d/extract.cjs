@@ -1,6 +1,8 @@
 // Regenerate the offline demo's metadata without evaluating app scripts.
 const fs=require('node:fs'),path=require('node:path');
-const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+// The 2D primitive stream was retired. Keep the reviewed source in Git.
+const html=require('node:child_process').execFileSync('git',['show','723b4f2:index.html'],
+  {cwd:__dirname,encoding:'utf8',maxBuffer:4e6});
 const d=JSON.parse(html.split('id="plan-data">')[1].split('</script>')[0]);
 // fig.py's ellipse tags distinguish side, longitudinal position and face.
 // The shipped palette is authoritative, including stretch clips.
